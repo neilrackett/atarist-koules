@@ -13,3 +13,4 @@ tests/hatari/out/
 *.dSYM/
 .DS_Store
 .depend
+obj/

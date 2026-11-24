@@ -89,7 +89,11 @@ extern int      nomouse;
  * upstream's background ramp at 32. They run bright to dark as the
  * sixteen do, so the code below reads the same at either depth.
  */
+#ifdef KOULES_WIDE
+#define k256 0                  /* 640x480 has sixteen colours */
+#else
 extern int      k256;
+#endif
 
 #define C_BG      0             /* flat playfield; also the sprite key */
 #define C_KEY     0

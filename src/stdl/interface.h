@@ -97,7 +97,7 @@ SMySetPixel (VScreenType screen, int x, int y, int c)
 
 #include "gamedim.h"
 
-#define EYE_RADIUS 6            /* DIV == 2 */
+#define EYE_RADIUS (DIV == 1 ? 5 : 6)
 #define MOUSE_RADIUS 4
 
 RawBitmapType   CreateBitmap (const int, const int);

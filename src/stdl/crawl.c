@@ -53,9 +53,9 @@
 #define D_FAR    (-1200)
 #define HORIZON  MAPTHIRD       /* MAPHEIGHT / 3, worked out once */
 #define PROJ     (MAPWIDTH * 220L)
-#define GLYPROJ  8000L          /* glyph height h = GLYPROJ/(1000-d) */
-#define HMIN     3
-#define HMAX     16
+#define GLYPROJ  (16000L / DIV)  /* glyph height h = GLYPROJ/(1000-d) */
+#define HMIN     (6 / DIV)
+#define HMAX     (32 / DIV)
 #define NSTARS   100
 
 extern void     points (void);  /* particle step + draw, koules.c */
@@ -84,11 +84,20 @@ kcos (int deg)
 
 /*
  * exptab[h][byte] is a font row byte stretched to h pixels, MSB
- * aligned in a 16-bit word, with OR-sampling.  Built lazily, one
- * height at a time; 256 entries per height is a load-time loop, not
- * a rendering one.
+ * aligned in a word as wide as HMAX needs (16 bits, 32 on 640x480),
+ * with OR-sampling.  Built lazily, one height at a time; 256 entries
+ * per height is a load-time loop, not a rendering one.
  */
-static uint16_t exptab[HMAX + 1][256];
+#if HMAX > 16
+typedef uint32_t exp_t;
+#define EXP_BITS 32
+#define EXP_TOP  0x80000000UL
+#else
+typedef uint16_t exp_t;
+#define EXP_BITS 16
+#define EXP_TOP  0x8000U
+#endif
+static exp_t    exptab[HMAX + 1][256];
 static uint8_t  expdone[HMAX + 1];
 
 static void
@@ -111,10 +120,10 @@ ensure_exptab (int h)
   exptab[h][0] = 0;
   for (b = 1; b < 256; b++)
     {
-      uint16_t        e = 0;
+      exp_t           e = 0;
       for (ox = 0; ox < h; ox++)
 	if (b & m[ox])
-	  e |= (uint16_t) (0x8000 >> ox);
+	  e |= (exp_t) (EXP_TOP >> ox);
       exptab[h][b] = e;
     }
   expdone[h] = 1;
@@ -139,8 +148,9 @@ CSlot;
 
 static CSlot    slots[NSLOT];
 
-/* 1bpp scratch: 320px x 16 rows, plus the deposit guard */
-static uint8_t  bitbuf[(MAPWIDTH / 8) * HMAX + 2];
+/* 1bpp scratch: a screen's width by HMAX rows, plus the deposit
+   guard */
+static uint8_t  bitbuf[(MAPWIDTH / 8) * HMAX + 4];
 
 static void
 drop_slot (CSlot * cs)
@@ -187,14 +197,14 @@ render_line (CSlot * cs, const char *s, int h, int col)
   x1 = startx + textw;
   if (x1 > MAPWIDTH)
     x1 = MAPWIDTH;
-  x1 = (x1 + 15) & ~15;         /* stays <= MAPWIDTH: 320 is aligned */
+  x1 = (x1 + 15) & ~15;         /* stays <= MAPWIDTH: it is aligned */
   w = x1 - x0;
   if (w <= 0)
     return;
 
   bpr = w / 8;
   ensure_exptab (h);
-  memset (bitbuf, 0, (size_t) (bpr * h + 2));
+  memset (bitbuf, 0, (size_t) (bpr * h + 4));
   for (r = 0; r < h; r++)
     {
       uint8_t        *row = bitbuf + r * bpr;
@@ -206,7 +216,7 @@ render_line (CSlot * cs, const char *s, int h, int col)
       for (k = 0; k < len; k++)
 	{
 	  int             p = startx + k * h - x0;
-	  uint16_t        e;
+	  exp_t           e;
 	  uint8_t         fb;
 	  int             j;
 	  if (p + h <= 0 || p >= w)
@@ -220,20 +230,33 @@ render_line (CSlot * cs, const char *s, int h, int col)
 	  e = exptab[h][fb];
 	  if (p < 0)
 	    {
-	      e = (uint16_t) (e << -p);
+	      e = (exp_t) (e << -p);
 	      p = 0;
 	    }
-	  if (w - p < 16)
-	    e &= (uint16_t) (0xFFFFu << (16 - (w - p)));
+	  if (w - p < EXP_BITS)
+	    e &= (exp_t) ((exp_t) ~0U << (EXP_BITS - (w - p)));
 	  if (e)
 	    {
+#if HMAX > 16
+	      /* deposit into a 40-bit window; the |=0 tail bytes are
+	         why bitbuf carries four guard bytes */
+	      const int       sh = p & 7;
+	      const uint32_t  v = e >> sh;
+	      uint8_t        *b = row + (p >> 3);
+	      b[0] |= (uint8_t) (v >> 24);
+	      b[1] |= (uint8_t) (v >> 16);
+	      b[2] |= (uint8_t) (v >> 8);
+	      b[3] |= (uint8_t) v;
+	      b[4] |= (uint8_t) (e << (8 - sh));
+#else
 	      /* deposit into a 24-bit window; the |=0 tail bytes are
-	         why bitbuf carries two guard bytes */
+	         why bitbuf carries guard bytes */
 	      uint32_t        v = (uint32_t) e << (8 - (p & 7));
 	      uint8_t        *b = row + (p >> 3);
 	      b[0] |= (uint8_t) (v >> 16);
 	      b[1] |= (uint8_t) (v >> 8);
 	      b[2] |= (uint8_t) v;
+#endif
 	    }
 	}
     }
@@ -391,7 +414,6 @@ draw_lines (char *lines[], int n, long i_fp)
 /* the intro script: upstream's starwars() choreography in whole    */
 /* degrees and 8.8 fixed point                                      */
 
-#define RINIT8  47010           /* sqrt(160^2+90^2) << 8             */
 #define COLL8   (((ROCKET_RADIUS + BALL_RADIUS) / DIV) << 8)
 #define ANGSTEP 77              /* 0.3 deg/tick                      */
 #define WIG_F   440             /* 0.03 rad/tick in 8.8 degrees      */
@@ -408,11 +430,20 @@ static struct
 }
 st;
 
+/* the rings start at the playfield's half-diagonal, 8.8 px (sqrt(160^2
+   + 90^2) on an ST's 320x180), worked out at the script's start */
+static long     rinit8;
+
 static void
 script_init (void)
 {
   memset (&st, 0, sizeof (st));
-  st.r[0] = st.r[1] = st.r[2] = RINIT8;
+#if DIV == 2
+  rinit8 = 47010L;              /* an ST's, as it always was */
+#else
+  rinit8 = (long) IDIST (MAPWIDTH / 2, MAPHEIGHT / 2) << 8;
+#endif
+  st.r[0] = st.r[1] = st.r[2] = rinit8;
   st.rp[1] = st.rp[2] = (6 << 8) / 10 / DIV;    /* 0.6/DIV px/tick */
   st.playp = WIG_F;
 }
@@ -501,7 +532,7 @@ script_under (void)
 	  st.rp[z] = -(6 << 8) / DIV;
 	  Effect (S_COLIZE, next);
 	}
-      if (st.r[z] < RINIT8)
+      if (st.r[z] < rinit8)
 	draw_koules_c (st.rp[z] > 0 ? z : 0,
 		       (int) (st.angle >> 8), (int) (st.r[z] >> 8));
     }

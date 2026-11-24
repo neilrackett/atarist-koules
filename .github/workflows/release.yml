@@ -100,8 +100,9 @@ jobs:
 
       - name: Build
         # The command the README documents: KOULES.TOS, the one program
-        # for every machine, KOULSFP4.TOS, the samples, and KOULES.ST,
-        # the floppy image of them all.
+        # for every machine, KOULVGA.TOS for a TT or a Falcon at
+        # 640x480, KOULSFP4.TOS, the samples, and KOULES.ST, the floppy
+        # image of them all.
         run: stcmd make
 
       - name: Tag it
@@ -142,5 +143,5 @@ jobs:
         run: |
           gh release view latest >/dev/null 2>&1 \
             || gh release create latest --title "Koules for Atari ST" --notes "Rolling build of the Atari ST port."
-          gh release upload latest dist/KOULES.TOS dist/KOULSFP4.TOS dist/KOULES.ST dist/*.WAV --clobber
+          gh release upload latest dist/KOULES.TOS dist/KOULVGA.TOS dist/KOULSFP4.TOS dist/KOULES.ST dist/*.WAV --clobber
           echo "Published $VERSION to the latest release."

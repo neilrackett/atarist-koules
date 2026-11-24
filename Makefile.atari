@@ -14,6 +14,8 @@
 #   KOULES.TOS   the game, one program for every machine: 256 colours
 #                on a TT or a Falcon, sixteen on an ST, STE or Mega
 #                STE
+#   KOULVGA.TOS  the game at upstream's own 640x480, in 16 colours, for
+#                a TT or a Falcon (STDL's STDL_RESPONSIVE_WIDE)
 #   KOULSFP4.TOS the game with float physics on a memory-mapped
 #                68881/68882 (SFP-004 / Mega STE + GAL) via
 #                atarist-sfp004; soft float without the FPU
@@ -106,7 +108,8 @@ SFPTARGET = $(DIST)/KOULSFP4.TOS
 SFPBENCH  = $(DIST)/PHASESFP.TOS
 endif
 
-all: $(DIST)/KOULES.TOS $(SFPTARGET) assets $(DIST)/KOULES.ST
+all: $(DIST)/KOULES.TOS $(DIST)/KOULVGA.TOS $(SFPTARGET) assets \
+     $(DIST)/KOULES.ST
 
 bench: $(DIST)/BENCHX.TOS $(DIST)/BENCHF.TOS \
        $(DIST)/PHASEX.TOS $(DIST)/PHASEF.TOS $(DIST)/PHASE30.TOS \
@@ -128,10 +131,11 @@ $(DIST)/%.WAV: assets/%.WAV | $(DIST)
 # also writes KOULES.CFG and KOULES.LEV back.  KOULSFP4.TOS rides
 # along at the root for the machines that have a coprocessor - run
 # it from the desktop after quitting.
-$(DIST)/KOULES.ST: $(DIST)/KOULES.TOS $(SFPTARGET) $(WAVS) \
-                   tools/mkfloppy.py | $(DIST)
+$(DIST)/KOULES.ST: $(DIST)/KOULES.TOS $(DIST)/KOULVGA.TOS $(SFPTARGET) \
+                   $(WAVS) tools/mkfloppy.py | $(DIST)
 	$(PYTHON) tools/mkfloppy.py -o $@ -l KOULES \
-	  $(DIST)/KOULES.TOS=AUTO/KOULES.PRG $(SFPTARGET) $(WAVS)
+	  $(DIST)/KOULES.TOS=AUTO/KOULES.PRG $(DIST)/KOULVGA.TOS $(SFPTARGET) \
+	  $(WAVS)
 
 $(DIST):
 	mkdir -p $(DIST)
@@ -166,6 +170,29 @@ $(DIST)/KOULES.TOS: $(GAMESRC) src/koules.h src/sound.h src/physics.h src/fixed.
                     src/stdl/interface.h src/stdl/font8x8.h src/text.h $(GAMELIBS) \
                     | $(DIST)
 	$(CC) $(GAMEFLAGS) $(RESPFLAGS) $(GAMELINK) -o $@ $(GAMESRC) $(GAMELIBS) $(CLIBS)
+	$(STRIP) $@
+
+# Upstream's own full-size mode, 640x460 and a 20-row status bar, a
+# logical pixel a pixel (DIV 1, gamedim.h's KOULES_WIDE) in sixteen
+# colours, on STDL's 640x480 screen: TT Medium, a Falcon's 640x480 in 16
+# colours, and on RGB or a TV 640x400 interlaced opened to 480 lines.
+# Compiled for the 68020 without FPU instructions (a 32-bit multiply is
+# an instruction; a stock Falcon has no FPU) and linked for the 68000,
+# whose libraries assume no FPU where the 68020's do: two steps, as one
+# gcc line would link what it compiles for. -lm for the full-size hole
+# sprite, drawn once at start-up with atan (framebuffer.c).
+VGAFLAGS = $(filter-out -m68000,$(GAMEFLAGS)) -m68020-60 -msoft-float \
+           -DKOULES_WIDE
+VGAOBJ   = $(patsubst %.c,obj/vga/%.o,$(GAMESRC))
+GAMEHDRS = src/koules.h src/sound.h src/physics.h src/fixed.h \
+           src/gamedim.h src/stdl/interface.h src/stdl/font8x8.h src/text.h
+
+obj/vga/%.o: %.c $(GAMEHDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(VGAFLAGS) -c -o $@ $<
+
+$(DIST)/KOULVGA.TOS: $(VGAOBJ) $(GAMELIBS) | $(DIST)
+	$(CC) -m68000 $(GAMELINK) -o $@ $(VGAOBJ) $(GAMELIBS) -lm $(CLIBS)
 	$(STRIP) $@
 
 # -lm: ksqrt's fallback and the rest of the float physics soft-float
@@ -252,6 +279,8 @@ floatcheck:
 	@rm -rf $(DIST)/objcheck $(DIST)/objcheckf
 
 clean:
+	rm -rf obj
+	rm -f $(DIST)/KOULVGA.TOS
 	rm -f $(DIST)/KOULES.TOS $(DIST)/KOULSFP4.TOS $(DIST)/KOULDB.TOS $(DIST)/KDEBUG.TOS $(DIST)/SFXTEST.TOS $(DIST)/BENCHX.TOS $(DIST)/BENCHF.TOS $(DIST)/PHASEX.TOS $(DIST)/PHASEF.TOS $(DIST)/PHASE30.TOS $(DIST)/PHASESFP.TOS
 	rm -f $(DIST)/*.WAV $(DIST)/KOULES.ST
 

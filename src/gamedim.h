@@ -21,9 +21,17 @@
 #ifndef _KOULES_GAMEDIM_H
 #define _KOULES_GAMEDIM_H
 
+#ifdef KOULES_WIDE
+/* a TT's or a Falcon's 640x480 in 16 colours (STDL_RESPONSIVE_WIDE):
+   upstream's own full-size mode, a logical pixel a pixel */
+#define GAMEWIDTH   640
+#define MAPWIDTH    640
+#define DIV         1
+#else
 #define GAMEWIDTH   640         /* logical simulation space */
 #define MAPWIDTH    320         /* pixels actually drawn     */
 #define DIV         2           /* logical -> pixel divisor  */
+#endif
 
 /*
  * The height is the screen's, less the 20-row status bar under the
@@ -39,6 +47,7 @@
  */
 #define MAPHEIGHT_ST   180
 #define MAPHEIGHT_TALL 220
+#define MAPHEIGHT_WIDE 460      /* 640x480, upstream's 640x460 */
 extern short    kmapheight, kmapthird;
 #define MAPHEIGHT   kmapheight
 #define GAMEHEIGHT  (MAPHEIGHT * DIV)

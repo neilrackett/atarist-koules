@@ -50,6 +50,8 @@ from CONTROL on the main menu and are remembered between sessions.
 - Sound effects play through the DMA sound of an STE, a Mega STE, a TT or a
   Falcon where there is the RAM to hold the samples, and on the YM2149
   everywhere else
+- `KOULVGA.TOS` plays at Koules's own 640x480 in 16 colours on a TT or a
+  Falcon with a colour monitor, and about 1MB of free ST RAM (below)
 
 ## Building
 
@@ -90,6 +92,29 @@ hatari --machine st --disk-a dist/KOULES.ST
 `make help` lists the other targets. See
 [src/stdl/README.md](src/stdl/README.md) for how the port works, and `README` for
 upstream's original documentation.
+
+### KOULVGA.TOS: 640x480 on a TT or a Falcon
+
+`KOULVGA.TOS` is Koules at its own size: upstream's full-size mode, a
+640x460 arena and a 20-row status bar, a logical pixel a pixel where the ST
+draws every other one, in the port's sixteen colours. It runs on STDL's
+640x480 screen (`STDL_RESPONSIVE_WIDE`): TT Medium on a TT, a Falcon's own
+640x480 in 16 colours on VGA, and on an RGB monitor or a TV 640x400
+interlaced opened to 480 lines. An ST, STE or Mega STE has no such screen,
+and the program says so and stops.
+
+- It draws into three pages, each restored from a background only where
+  something moved, as `KOULES.TOS` does in two.
+- It is compiled for the 68020 without FPU instructions and linked against
+  the 68000 libraries, so it runs on a stock Falcon.
+- It needs about 1MB of free ST RAM: three 153.6K pages, the background and
+  the sprites.
+- In Hatari, ten seconds of level 60 took 130-250ms of drawing a second on a
+  TT, all 25 frames drawn, and 135-435ms on a Falcon on VGA, 22-25 frames
+  drawn. A real TT takes 2.3-3 times as long as Hatari's, and no real
+  machine has run it yet.
+
+It also sits in the root of `dist/KOULES.ST`, beside `KOULSFP4.TOS`.
 
 ### KOULSFP4.TOS: the FPU build
 

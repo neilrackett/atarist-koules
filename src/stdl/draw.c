@@ -49,6 +49,15 @@ const uint8_t  *const crawl_font = font_data;
  * means "drawing on the screen" everywhere below.
  */
 #define DOUBLED  ((backscreen->flags & STDL_DOUBLEBUF) != 0)
+/* the screen's pages: three on a TT's or a Falcon's 640x480, so a frame
+   starts while the last waits for the display (STDL's TRIPLEBUF screen
+   is DOUBLEBUF too) */
+#define NPAGES   ((backscreen->flags & STDL_TRIPLEBUF) ? 3 : DOUBLED ? 2 : 1)
+#ifdef KOULES_WIDE
+#define MAXPAGES 3
+#else
+#define MAXPAGES 2              /* an ST's screen is never triple */
+#endif
 
 static int      dpage;          /* the page being drawn into */
 
@@ -69,9 +78,9 @@ static int      dpage;          /* the page being drawn into */
  * restore, which is merely slow.
  */
 #define MAXDIRTY 400
-static STDL_Rect drect[2][MAXDIRTY];
-static int      dn[2];
-static int      dfull[2];       /* repaint the whole page */
+static STDL_Rect drect[MAXPAGES][MAXDIRTY];
+static int      dn[MAXPAGES];
+static int      dfull[MAXPAGES];        /* repaint the whole page */
 
 static void
 push (int p, const STDL_Rect * r)
@@ -93,7 +102,7 @@ push (int p, const STDL_Rect * r)
  * covered back from there, no repaint involved.
  */
 static int      overlaybg;      /* background holds a menu, not the map */
-static int      selvalid[2];    /* a selection frame is on this page    */
+static int      selvalid[MAXPAGES];     /* a selection frame is on it */
 
 /* The status bar is repainted only when it changes, so with two pages
    a change owes a repaint to each of them; see StatusBar. */
@@ -131,12 +140,17 @@ OverlayEnd (void)
   STDL_Rect       src, dst;
   current = backscreen;
   overlaybg = 1;
-  selvalid[0] = selvalid[1] = 0;  /* the blit takes the frame with it */
+  /* the blit takes the frame with it */
+  memset (selvalid, 0, sizeof (selvalid));
   playfield (&src);
   dst = src;
   STDL_BlitSurface (background, &src, backscreen, &dst);
-  if (DOUBLED)
-    push (dpage ^ 1, &src);
+  {
+    int             p;
+    for (p = 0; p < NPAGES; p++)
+      if (p != dpage)
+	push (p, &src);
+  }
 }
 
 /* The background surface goes back to being the plain playfield.
@@ -149,7 +163,7 @@ drop_overlay (void)
   if (!overlaybg)
     return;
   overlaybg = 0;
-  selvalid[0] = selvalid[1] = 0;
+  memset (selvalid, 0, sizeof (selvalid));
   playfield (&r);
   STDL_FillRect (background, &r, C_BG);
 }
@@ -199,8 +213,12 @@ DirtyBox (int x, int y, int w, int h)
 void
 DirtyAll (void)
 {
-  dn[0] = dn[1] = 0;
-  dfull[0] = dfull[1] = 1;
+  int             p;
+  for (p = 0; p < MAXPAGES; p++)
+    {
+      dn[p] = 0;
+      dfull[p] = 1;
+    }
 }
 
 void
@@ -247,11 +265,11 @@ RestoreBackground (void)
  * put there two frames ago.  Colours are not doubled: they are only
  * read by the draw pass, which rebuilds them every frame.
  */
-static STDL_Point kpt_buf[2][KPT_MAX];
+static STDL_Point kpt_buf[MAXPAGES][KPT_MAX];
 STDL_Point     *kpt_xy = kpt_buf[0];
 uint8_t         kpt_col[KPT_MAX];
 int             kpt_n;
-static int      nptout[2];      /* of kpt_buf[p], still on that page */
+static int      nptout[MAXPAGES];       /* of kpt_buf[p], still on it */
 
 #if KPT_MAX < MAXPOINT
 #error "KPT_MAX must cover MAXPOINT"
@@ -422,7 +440,7 @@ ClearScreen (void)
          frame we just threw away - and any overlay went with it.
          The page we did not clear is repainted from the background
          instead, which comes to the same thing. */
-      nptout[0] = nptout[1] = 0;
+      memset (nptout, 0, sizeof (nptout));
       drop_overlay ();
       DirtyAll ();
     }
@@ -445,7 +463,8 @@ CopyToScreen (VScreenType source)
   if (!DOUBLED)
     return;
   STDL_Flip ();
-  dpage ^= 1;
+  if (++dpage == NPAGES)
+    dpage = 0;
   kpt_xy = kpt_buf[dpage];
 }
 
@@ -537,7 +556,7 @@ HLine (int x1, int y1, int x2, int c)
  * Where it is, is per page: a frame that has settled still has to be
  * drawn once into each of them before either can be left alone.
  */
-static STDL_Rect selrect[2];    /* what is on the page, 2px edges     */
+static STDL_Rect selrect[MAXPAGES];     /* what is on the page, 2px edges */
 
 static void
 unselect (void)
@@ -646,7 +665,7 @@ StatusBar (const char *lives, const char *scores)
   static char     lastlives[64];
   static char     lastscores[64];
   STDL_Rect       r;
-  int             npages = DOUBLED ? 2 : 1;
+  int             npages = NPAGES;
 
   /* one line at a time: the score line carries the frame counter and
      so changes once a second, the lives line hardly ever */

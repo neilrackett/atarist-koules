@@ -46,7 +46,9 @@ long            _stksize = 32768;
 #endif
 #define KOULES_COLOUR_HEIGHT (STDL_RESPONSIVE_COLOUR | STDL_RESPONSIVE_HEIGHT)
 int             kresponsive = KOULES_RESPONSIVE ? KOULES_COLOUR_HEIGHT : 0;
+#ifndef KOULES_WIDE
 int             k256;
+#endif
 #ifdef KOULES_BENCH
 extern int      kb_on;
 extern void     kbench_config (void);
@@ -137,21 +139,40 @@ initialize (void)
     }
   else if (kresponsive == STDL_RESPONSIVE_COLOUR)
     STDL_UseResponsive (STDL_RESPONSIVE_COLOUR);
+#elif defined(KOULES_WIDE)
+  /* 640x480 in 16 colours: TT Medium, a Falcon's own; an ST has none */
+  STDL_UseResponsive (STDL_RESPONSIVE_WIDE);
+  vh = MAPHEIGHT_WIDE + 20;
 #elif KOULES_RESPONSIVE
   /* 240 rows where the display has them, an ST's 200 where not */
   STDL_UseResponsive (KOULES_COLOUR_HEIGHT);
   vh = MAPHEIGHT_TALL + 20;
 #endif
   heap = freeram ();
+#ifdef KOULES_WIDE
+  /* three of the display's pages, 153.6K each: a frame starts while
+     the last waits for the display */
+  vflags = STDL_TRIPLEBUF;
+  backscreen = STDL_SetVideoMode (MAPWIDTH, vh, 4, vflags);
+  if (backscreen != NULL && backscreen->w < MAPWIDTH)
+    {
+      fprintf (stderr, "Koules for a TT or a Falcon: no 640x480 screen "
+	       "here (%s)\n", STDL_GetError ());
+      return -1;
+    }
+#else
   vflags = (heap >= DOUBLEBUF_HEAP) ? STDL_DOUBLEBUF : 0;
   /* 8 bits: 256 colours where the model gives them, 16 on an ST */
   backscreen = STDL_SetVideoMode (MAPWIDTH, vh, 8, vflags);
+#endif
   if (backscreen == NULL)
     {
       fprintf (stderr, "SetVideoMode: %s\n", STDL_GetError ());
       return -1;
     }
+#ifndef KOULES_WIDE
   k256 = backscreen->format->BitsPerPixel == 8;
+#endif
   /* the playfield is the rows given, less the status bar: 180 on an
      ST, 220 where a TT or a Falcon gave 240 */
   kmapheight_set (backscreen->h - 20);
@@ -163,7 +184,8 @@ initialize (void)
   fprintf (stderr, "koules: %d colours, %d rows\n", k256 ? 256 : 16,
 	   backscreen->h);
   fprintf (stderr, "koules: heap %ld bytes, %s\n", heap,
-	   (backscreen->flags & STDL_DOUBLEBUF)
+	   (backscreen->flags & STDL_TRIPLEBUF) ? "triple buffered"
+	   : (backscreen->flags & STDL_DOUBLEBUF)
 	   ? "double buffered" : "single buffered (low memory)");
   SetScreen (backscreen);
 
