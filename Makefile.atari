@@ -195,6 +195,14 @@ $(DIST)/KOULVGA.TOS: $(VGAOBJ) $(GAMELIBS) | $(DIST)
 	$(CC) -m68000 $(GAMELINK) -o $@ $(VGAOBJ) $(GAMELIBS) -lm $(CLIBS)
 	$(STRIP) $@
 
+# NETPROBE.TOS: the STinG datagram layer between two machines
+# (tests/net/netprobe.c says how), on its own
+$(DIST)/NETPROBE.TOS: tests/net/netprobe.c src/stdl/sock.c src/stdl/sting.h \
+                      src/sock.h $(GAMELIBS) | $(DIST)
+	$(CC) $(GAMEFLAGS) -DNETSUPPORT $(GAMELINK) -o $@ tests/net/netprobe.c \
+	    src/stdl/sock.c $(GAMELIBS) $(CLIBS)
+	$(STRIP) $@
+
 # -lm: ksqrt's fallback and the rest of the float physics soft-float
 # through libm on machines without the coprocessor. It is mintlib's
 # libm, which takes errno, frexp, ldexp and modf from the C library,
