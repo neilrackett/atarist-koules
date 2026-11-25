@@ -25,6 +25,10 @@
  ************************NR*********************************/
 #include <errno.h>
 #include "koules.h"
+#ifdef NETSUPPORT
+/* the address the network menu last joined, kept after the levels */
+char            netaddr[16];
+#endif
 #ifdef STDLSUPPORT
 /*
  * GEMDOS is 8.3 and uppercase and there is no $HOME: mygetenv()
@@ -143,6 +147,9 @@ save_rc ()
   fwrite (&nrockets, 1, sizeof (int), levels);
   fwrite (&gameplan, 1, sizeof (int), levels);
   fwrite (&difficulty, 1, sizeof (int), levels);
+#ifdef NETSUPPORT
+  fwrite (netaddr, 1, sizeof (netaddr), levels);
+#endif
   fclose (levels);
 }
 
@@ -232,5 +239,10 @@ skip:;
   if (fread (&difficulty, 1, sizeof (int), levels) != sizeof (int))
                     difficulty = 2;
   if(difficulty<0||difficulty>4) difficulty=COOPERATIVE;
+#ifdef NETSUPPORT
+  if (fread (netaddr, 1, sizeof (netaddr), levels) != sizeof (netaddr))
+    netaddr[0] = 0;
+  netaddr[sizeof (netaddr) - 1] = 0;
+#endif
   fclose (levels);
 }

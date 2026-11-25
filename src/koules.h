@@ -354,7 +354,8 @@ typedef struct
 Point;
 extern int      PlaySound (int s);
 #ifdef NETSUPPORT
-#define play_sound1(p1) (!server?play_sound(p1):PlaySound(p1))
+/* the host hears its sounds too, and sends them (server.c) */
+#define play_sound1(p1) ((server?PlaySound(p1):0),play_sound(p1))
 #else
 #define play_sound1(p1) play_sound(p1)
 #endif

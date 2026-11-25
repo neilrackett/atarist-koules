@@ -407,22 +407,19 @@ init_objects ()
 
 
     }
+  clearpoints ();
+  init_objects1 ();
 #ifdef NETSUPPORT
-  if (!server)
+  /* the host plays as well as serving (server.c): the players who
+     joined are told the level first, so that their briefings run
+     beside the host's, and it waits for them afterwards */
+  if (server)
+    SEffect (lastlevel, nos);
 #endif
-    clearpoints ();
+  effect (nos);
 #ifdef NETSUPPORT
-  if (!client)
-#endif
-    init_objects1 ();
-  if (!server)
-    effect (nos);
-#ifdef NETSUPPORT
-  else
-    {
-      if (server)
-	SEffect (lastlevel, nos);
-    }
+  if (server)
+    gamemode = PREGAME;
 #endif
 
 }
@@ -493,9 +490,12 @@ update_game ()
 #ifdef NETSUPPORT
 		if (server)
 		  Outro ();
-		else
 #endif
-		  outro2 ();
+		outro2 ();
+#ifdef NETSUPPORT
+		if (server)
+		  host_close ("The game is over");
+#endif
 		break;
 	      case 3:
 		if (a_balls || a_bballs || a_inspectors || a_lunatics)

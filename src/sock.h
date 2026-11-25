@@ -48,4 +48,6 @@ extern char    *DgramLastaddr (void);
 extern int      DgramLastport (void);
 /* STinG found, or why not: NULL, or a message for the player */
 extern const char *NetInit (void);
+/* this machine's address on the network, or NULL */
+extern const char *NetLocalAddr (void);
 #endif

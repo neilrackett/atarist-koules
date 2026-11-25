@@ -173,6 +173,9 @@ uint32_t        ph_pump;        /* event pump, incl. the sound refill */
 #else
 #define PHASE(acc) do { } while (0)
 #endif
+/* the field is drawn while a level is on, and while a host waits
+   for its joiners' briefings to end (PREGAME), held still */
+#define PLAYING (gamemode == GAME || gamemode == PREGAME)
 static void
 draw_objects (CONST int draw)
 {
@@ -212,7 +215,7 @@ draw_objects (CONST int draw)
 
       /* Now draw the objects on the screen. */
 
-      if (gamemode == GAME)
+      if (PLAYING)
 	points ();
       else
 	points1 ();             /* menu up: step, do not draw */
@@ -245,7 +248,7 @@ draw_objects (CONST int draw)
       else
 #endif
 	for (i = 0; i < nobjects; i++)
-	  if (gamemode == GAME && object[i].live && object[i].lineto != -1
+	  if (PLAYING && object[i].live && object[i].lineto != -1
 	      && object[object[i].lineto].live) {
 	    int             ax = FIX2I (object[i].x);
 	    int             ay = FIX2I (object[i].y);
@@ -255,7 +258,7 @@ draw_objects (CONST int draw)
 	    help ((ax + bx) / 2, (ay + by) / 2, 2, "Spit");
 	  }
       for (i = 0; i < nobjects; i++)
-	if (object[i].live && gamemode == GAME)
+	if (object[i].live && PLAYING)
 	  {
 	    /* one shift each instead of a conversion per use */
 	    CONST int       ox = FIX2I (object[i].x);
@@ -624,7 +627,7 @@ process_keys ()
       helpmode^=1;
     }
   lasth=IsPressedH();
-  if (IsPressedP () && !client)
+  if (IsPressedP () && !client && !server)
     {
       int             k = 1;
       SetScreen (backscreen);
@@ -703,20 +706,17 @@ process_keys ()
 #endif
       if (IsPressedEsc ())
 	{
+	  while (IsPressedEsc ())
+	    UpdateInput ();
 #ifdef NETSUPPORT
-	  if (!client)
-	    {
-#endif
-	      gamemode = MENU;
-	      while (IsPressedEsc ())
-		UpdateInput ();
-#ifdef NETSUPPORT
-	    }
+	  if (client)
+	    join_close ("The player left");
+	  else if (server)
+	    host_close ("The host ended the game");
 	  else
-	    {
-	      CQuit ("client exit-ESC pressed\n");
-	    }
 #endif
+	    gamemode = MENU;
+	  break;
 	}
       for (i = 0; i < nrockets; i++)
 	{
@@ -730,8 +730,8 @@ process_keys ()
 	    continue;
 #endif
 #ifdef NETSUPPORT
-	  if (client && !control[i])
-	    continue;
+	  if ((client || server) && !control[i])
+	    continue;	/* another machine's player */
 #endif
 	  if (object[i].type != ROCKET)
 	    continue;
@@ -819,14 +819,29 @@ game ()
 
       t0 = STDL_GetTicks ();
       deadline += VFTIME;       /* when this frame should be over */
+#ifdef NETSUPPORT
+      /* what the other machines sent, before anything moves */
+      host_poll ();
+      join_poll ();
+#endif
       process_keys ();
-      sprocess_keys ();
-      update_values ();
-      update_game ();
-      update_forces ();
-      colisions ();
-      move_objects ();
-      check_limit ();
+#ifdef NETSUPPORT
+      /* a joiner draws what the host sends; the host waits for the
+         joiners' briefings to end before its level moves */
+      if (!client && gamemode != PREGAME)
+#endif
+	{
+	  sprocess_keys ();
+	  update_values ();
+	  update_game ();
+	  update_forces ();
+	  colisions ();
+	  move_objects ();
+	  check_limit ();
+	}
+#ifdef NETSUPPORT
+      host_frame ();
+#endif
       t1 = STDL_GetTicks ();
 
       /*
@@ -842,10 +857,19 @@ game ()
        * STDL_Delay rounds up, which on its own threw away one frame
        * in six for nothing.
        */
+#ifdef NETSUPPORT
+      if (client && gamemode == GAME && !join_newframe && !tbreak)
+	draw_objects (0);	/* nothing new from the host */
+      else
+#endif
       if ((int32_t) (t1 - deadline) < VFTIME / 2 || tbreak || skippedlast)
 	draw_objects (1), drawn++, skippedlast = 0;
       else
 	draw_objects (0), skipped++, skippedlast = 1;
+#ifdef NETSUPPORT
+      /* and how much of the host's picture it has time for */
+      join_frame ((int32_t) (t1 - deadline) < VFTIME / 2);
+#endif
       t2 = STDL_GetTicks ();
 
       physms += t1 - t0;
@@ -914,35 +938,3 @@ game ()
 	deadline = t2;          /* fell far behind: resynchronise */
     }
 }
-#ifdef NETSUPPORT
-void
-client_loop2 (int draw)		/*game part of server loop */
-{
-  draw_objects (draw);
-  switch (gamemode)
-    {
-    case MENU:
-      draw_menu (draw);
-      break;
-    case KEYS:
-      draw_keys (draw);
-      break;
-#ifdef JOYSTICK
-    case JOY:
-      draw_joy (draw);
-      break;
-#endif
-    }
-}
-void
-server_loop2 (void)		/*game part of server loop */
-{
-  sprocess_keys ();
-  update_values ();
-  update_game ();
-  update_forces ();
-  colisions ();
-  move_objects ();
-  check_limit ();
-}
-#endif

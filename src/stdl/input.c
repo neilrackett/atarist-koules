@@ -22,6 +22,10 @@ static const uint8_t *keystate;
 static int      nkeys;
 static int      sawdown;
 static int      last_pressed;
+/* typed keys, oldest first, for typing an address: a key's down
+   comes once, where the key state only says it is held */
+static int      typed[8];
+static unsigned typedin, typedout;
 
 static void
 refresh (void)
@@ -63,6 +67,8 @@ UpdateInput (void)
 	case STDL_KEYDOWN:
 	  last_pressed = e.key.keysym.sym;
 	  sawdown = 1;
+	  if (typedin - typedout < 8)
+	    typed[typedin++ & 7] = e.key.keysym.sym;
 	  break;
 	case STDL_KEYUP:
 	  last_pressed = 0;
@@ -94,6 +100,18 @@ GetKey (void)
  * fall between two polls still counts, which matters when the poll
  * interval is a whole ST frame.
  */
+int
+TypedKey (void)
+{
+  return typedout != typedin ? typed[typedout++ & 7] : 0;
+}
+
+void
+ClearTyped (void)
+{
+  typedout = typedin;
+}
+
 bool
 Pressed (void)
 {

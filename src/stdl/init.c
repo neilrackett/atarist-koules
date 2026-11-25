@@ -205,6 +205,29 @@ initialize (void)
   return 0;
 }
 
+#ifdef NETSUPPORT
+/*
+ * The playfield h rows high, or the screen's own for 0: a network
+ * game is played on the host's field, which may be shorter than this
+ * screen's (an ST's under a TT's or a Falcon's), never taller.
+ */
+void
+kfield_set (int h)
+{
+  const int       own = backscreen->h - 20;
+
+  if (h <= 0 || h > own)
+    h = own;
+  if (h == MAPHEIGHT)
+    return;
+  kmapheight_set (h);
+  drawbackground ();
+  SetScreen (backscreen);
+  ClearScreen ();
+  StatusBarAgain ();
+}
+#endif
+
 int
 main (int argc, char *argv[])
 {

@@ -659,11 +659,19 @@ DrawWhiteMaskedText (int x, int y, char *s)
  * strncmps that a settled bar costs are nothing beside the eight
  * hundred pixels of a repaint.
  */
+static char     lastlives[64];
+static char     lastscores[64];
+
+/* the bar painted again wherever it now is (a new field height) */
+void
+StatusBarAgain (void)
+{
+  lastlives[0] = lastscores[0] = 0;
+}
+
 void
 StatusBar (const char *lives, const char *scores)
 {
-  static char     lastlives[64];
-  static char     lastscores[64];
   STDL_Rect       r;
   int             npages = NPAGES;
 

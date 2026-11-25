@@ -298,6 +298,38 @@ format_ip (char *buf, uint32_t ip)
 	   (unsigned) ip & 255);
 }
 
+/* this machine's address as others reach it, for the host to show its
+ * players: the local end STinG gives a connection to somewhere out on
+ * the default route, opened and closed at once (the newest, so closing
+ * it is safe); NULL without STinG or a default route */
+const char     *
+NetLocalAddr (void)
+{
+  static char     buf[16];
+  sting_cab_t     cab;
+  sting_cib_t    *cib;
+  uint32_t        ip = 0;
+  int16_t         h;
+
+  if (tpl == NULL)
+    return NULL;
+  cab.lport = 0;
+  cab.rport = 9;
+  cab.rhost = 0x01010101L;
+  cab.lhost = 0;
+  h = UDP_open ((uint32_t) (uintptr_t) & cab, UDP_EXTEND);
+  if (h < 0)
+    return NULL;
+  cib = CNgetinfo (h);
+  if (InRam (cib))
+    ip = cib->address.lhost;
+  (void) UDP_close (h);
+  if (ip == 0)
+    return NULL;
+  format_ip (buf, ip);
+  return buf;
+}
+
 /* ---- connections ------------------------------------------------------ */
 
 static int

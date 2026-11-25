@@ -20,6 +20,9 @@
  ************************NR*********************************/
 #include "koules.h"
 #include "physics.h"
+#ifdef NETSUPPORT
+#include "server.h"
+#endif
 
 #ifdef SIM_COUNT
 /* build-time instrumentation for the benchmark post-mortem; not
@@ -280,6 +283,10 @@ explosion (CONST int x, CONST int y, CONST int type, CONST int letter,
   int             color1;
   int             radius1 = radius (type);
 
+#ifdef NETSUPPORT
+  if (server)
+    Explosion (x, y, type, letter, n);	/* and here too: the host plays */
+#endif
   CNT (c_explode);
   parts = EXPLOSION_PARTS (radius1);
   if (parts <= 0)
@@ -531,6 +538,27 @@ accel (CONST int i, CONST fix_t howmuch)
   fix_t           k = fixmul (howmuch, object[i].accel);
   int             rot = object[i].rotation;
 
+#ifdef NETSUPPORT
+  if (server)
+    acceled[i] = 1;		/* the joiners draw its exhaust */
+  if (client)
+    {
+      /* a rocket the host moves: only its exhaust, from its heading,
+         as upstream's client drew it */
+      for (y = 0; y < 5 / DIV / DIV; y++)
+	{
+	  int             p = KRAND_N (30) - 15;
+	  addpoint (FIX2I (object[i].x) * 256,
+		    FIX2I (object[i].y) * 256,
+		    FIX2I (fixmul (-fixmul (ROCKET_SPEED * 5, fixsin (rot + p)),
+				   FIXI (KRAND_N (512)))),
+		    FIX2I (fixmul (-fixmul (ROCKET_SPEED * 5, fixcos (rot + p)),
+				   FIXI (KRAND_N (512)))),
+		    k256 ? C_YELLOW + KRAND_N (32) : C_YELLOW + KRAND_N (3), 10);
+	}
+      return;
+    }
+#endif
   object[i].fx += fixmul (k, fixsin (rot));
   object[i].fy += fixmul (k, fixcos (rot));
 
@@ -635,6 +663,11 @@ creator (CONST int type)
   object[i].letter = ' ';
   creators_points (object[i].radius, FIX2I (object[i].x),
 		   FIX2I (object[i].y), color1);
+#ifdef NETSUPPORT
+  if (server)
+    CreatorsPoints (object[i].radius, FIX2I (object[i].x),
+		    FIX2I (object[i].y), color1);
+#endif
   Effect (S_CREATOR1, 0);
 }
 
@@ -662,6 +695,11 @@ creator_rocket (CONST int i)
   object[i].letter = ' ';
   creators_points (ROCKET_RADIUS, FIX2I (object[i].x), FIX2I (object[i].y),
 		   color1);
+#ifdef NETSUPPORT
+  if (server)
+    CreatorsPoints (ROCKET_RADIUS, FIX2I (object[i].x), FIX2I (object[i].y),
+		    color1);
+#endif
 }
 
 void

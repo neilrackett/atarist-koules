@@ -26,6 +26,7 @@
 #ifdef NETSUPPORT
 #include "net.h"
 #include "client.h"
+#include "server.h"
 #endif
 #ifdef JOYSTICK
 #include <sys/ioctl.h>
@@ -84,7 +85,9 @@ static int      mtime;
 static char     playertext[] = " 1  PLAYER";
 static char     leveltext[] = "LEVEL  000 ";
 static char     urltext[] = "neilrackett.com";
-#define YPOSITION(i) (MAPHEIGHT/2+20-5*nmenu+10*i)
+/* a long menu (the main one has nine items with network play) starts
+   a little lower, clear of the PRESS P line */
+#define YPOSITION(i) (MAPHEIGHT/2+20-5*nmenu+10*i+(nmenu>8?5:0))
 #define XPOSITION(i) (MAPWIDTH/2-4*strlen(menu[i].text))
 #define XPOSITION1(i) (MAPWIDTH/2+4*strlen(menu[i].text))
 static int      player, keynum, lastplayer;
@@ -95,6 +98,13 @@ static struct JS_DATA_TYPE js_data;
 
 static void     main_menu ();
 static void     change_menu ();
+#ifdef NETSUPPORT
+static void     net_menu ();
+static void     net_host ();
+static void     net_join ();
+static void     join_ready ();
+static int      joinready;
+#endif
 #ifdef JOYSTICK
 static void
 calibrate_init ()
@@ -326,7 +336,15 @@ quit ()
 {
 #ifdef NETSUPPORT
   if (client)
-    CQuit ("Selected quit in main menu");
+    {
+      join_close ("The player left");
+      return;
+    }
+  if (server)
+    {
+      host_close ("The host ended the game");
+      return;
+    }
 #endif
   uninitialize ();
   exit (0);
@@ -361,8 +379,8 @@ change_menu ()
 #ifdef NETSUPPORT
   if (client)
     {
-      menu[0].text = "START GAME";
-      menu[0].func = start_game;
+      menu[0].text = joinready ? "WAITING FOR THE HOST" : "READY";
+      menu[0].func = join_ready;
     }
   else
 #endif
@@ -580,78 +598,349 @@ nmain_menu ()
   menu[6].text = "SOUND OFF(NOT AVAIABLE)";
 #endif
   menu[6].func = setsound;
+#ifdef NETSUPPORT
+  menu[7].text = "NETWORK GAME";
+  menu[7].func = net_menu;
+  menu[8].text = "QUIT";
+  menu[8].func = quit;
+  nmenu = 9;
+#else
   menu[7].text = "QUIT";
   menu[7].func = quit;
+#endif
   selected = 0;
   fit_selector ();
 }
 
 /***************************************************************************/
 #ifdef NETSUPPORT
-extern void     register_players ();
-extern void     start_game ();
-int             nplayers = 1, maxnplayers = 5;
-static void
-nplayerchange ()
+/*
+ * Network play. The NETWORK GAME menu hosts a game or joins one at an
+ * address typed while its JOIN line is selected (no names: STinG's
+ * resolver would hold the machine while it asked). Hosting keeps the
+ * players set in the main menu as this machine's and opens a lobby
+ * that lists everyone who joins; joining registers this machine's,
+ * which then set up their controls and say READY while the host
+ * decides when to start. Either end leaving brings it back here, with
+ * why on the last line.
+ */
+static char     joinline[32];
+static char     netmessage[48];
+static int      netmenu;	/* which of the menus below is up */
+#define NETMENU 1
+#define LOBBY 2
+#define JOINING 3
+static int      lobbyseen;
+static int      netrockets, netlevel, netplan;	/* the menu's, kept */
+static char     lobbytext[MAXROCKETS + 1][40];
+static void     lobby (void);
+static void     host_go ();
+#ifdef KOULES_NETTEST
+static const char *
+netaddr_of (void)
 {
-  playertext[1] = nplayers + '0';
+  extern char     netaddr[16];
+  return netaddr;
 }
+#endif
+
+static void
+nothing ()
+{
+}
+
+/* the menu after a network game, or the host's first */
+static void
+net_menu ()
+{
+  extern char     netaddr[16];
+  menuchanged = 1;
+  netmenu = NETMENU;
+  nnumbers = 0;
+  menu[0].text = "HOST A GAME";
+  menu[0].func = net_host;
+  sprintf (joinline, "JOIN %s", netaddr[0] ? netaddr : "(TYPE AN ADDRESS)");
+  menu[1].text = joinline;
+  menu[1].func = net_join;
+  menu[2].text = "BACK TO MAIN MENU";
+  menu[2].func = to_main_menu;
+  menu[3].text = netmessage;
+  menu[3].func = nothing;
+  nmenu = netmessage[0] ? 4 : 3;
+  ClearTyped ();
+  selected = 0;
+  fit_selector ();
+}
+
+/* the message a menu line can show: upper case, as the menus are */
+static void
+say (const char *why)
+{
+  int             i;
+  for (i = 0; why[i] && i < (int) sizeof (netmessage) - 1; i++)
+    netmessage[i] = why[i] >= 'a' && why[i] <= 'z' ? why[i] - 32 : why[i];
+  netmessage[i] = 0;
+}
+
+/* the screen while something blocks: one line in the middle */
+static void
+net_wait (char *what)
+{
+  SetScreen (backscreen);
+  ClearScreen ();
+  DrawWhiteMaskedText (MAPWIDTH / 2 - 4 * (int) strlen (what),
+		       MAPHEIGHT / 2 - 4, what);
+  CopyToScreen (backscreen);
+  tbreak = 1;
+}
+
+static void
+net_host ()
+{
+  const char     *why;
+  netrockets = nrockets, netlevel = lastlevel, netplan = gameplan;
+  if ((why = host_open ()) != NULL)
+    {
+      say (why);
+      net_menu ();
+      return;
+    }
+  netmessage[0] = 0;
+  lobby ();
+}
+
+static void
+net_join ()
+{
+  extern char     netaddr[16];
+  static char     line[40];
+  const char     *why;
+  if (!netaddr[0])
+    return;
+  netrockets = nrockets, netlevel = lastlevel, netplan = gameplan;
+  save_rc ();			/* keeps the address */
+  strcpy (servername, netaddr);
+  sprintf (line, "JOINING %s - ESC GIVES UP", netaddr);
+  net_wait (line);
+  why = join_open ();
+  if (why != NULL)
+    {
+      say (why);
+      net_menu ();
+      return;
+    }
+  netmessage[0] = 0;
+  joinready = 0;
+  menuchanged = 1;
+  netmenu = JOINING;
+  nnumbers = 0;
+  sprintf (line, "JOINED %s", netaddr);
+  menu[0].text = line;
+  menu[0].func = nothing;
+  menu[1].text = "LEAVE";
+  menu[1].func = quit;
+  nmenu = 2;
+  selected = 0;
+  fit_selector ();
+}
+
+/* the joiner's READY: upstream's START GAME */
+static void
+join_ready ()
+{
+  if (joinready)
+    return;
+  joinready = 1;
+  start_game ();
+  change_menu ();
+}
+
+/* the host's START GAME: everyone who has joined, into the first level */
+static void
+host_go ()
+{
+  netmenu = 0;
+  host_start ();
+  start ();
+}
+
+static void
+lobby (void)
+{
+  int             i;
+  menuchanged = 1;
+  netmenu = LOBBY;
+  lobbyseen = host_lobby;
+  nnumbers = 0;
+  menu[0].text = "START GAME";
+  menu[0].func = host_go;
+  sprintf (lobbytext[MAXROCKETS], "HOSTING ON %s",
+	   host_address != NULL ? host_address : "THIS MACHINE");
+  menu[1].text = lobbytext[MAXROCKETS];
+  menu[1].func = nothing;
+  for (i = 0; i < nrockets; i++)
+    {
+      const char     *who = host_player (i);
+      sprintf (lobbytext[i], "PLAYER %i: %s", i + 1, who != NULL ? who : "HERE");
+      menu[2 + i].text = lobbytext[i];
+      menu[2 + i].func = nothing;
+    }
+  menu[2 + i].text = "END NETWORK GAME";
+  menu[2 + i].func = quit;
+  nmenu = 3 + i;
+  if (selected >= nmenu)
+    selected = 0;
+  fit_selector ();
+}
+
+/*
+ * A joiner's players are whichever rockets the host gives them, the
+ * second and on when the host plays one: its first takes this
+ * machine's first keys (the arrows, and the stick's), and so on, for
+ * as long as the game lasts (the keys are not saved meanwhile).
+ */
+static int      ownkeys[5][4], ownrotation[MAXROCKETS], keystaken;
+void
+net_takekeys (void)
+{
+  int             i, n = 0;
+  if (!keystaken)
+    {
+      memcpy (ownkeys, keys, sizeof (keys));
+      memcpy (ownrotation, rotation, sizeof (rotation));
+      keystaken = 1;
+    }
+  for (i = 0; i < MAXROCKETS; i++)
+    if (control[i])
+      {
+	memcpy (keys[i], ownkeys[n], sizeof (keys[i]));
+	rotation[i] = ownrotation[n];
+	n++;
+      }
+}
+
+/* the joiner's count of players, from the host */
 void
 setnplayers (int n)
 {
   nrockets = n;
-  maxnplayers = MAXROCKETS - nrockets;
-  if (minim[0].number == &nplayers)
-    {
-      minim[0].max = maxnplayers;
-      if (nplayers > maxnplayers)
-	nplayers = maxnplayers;
-    }
-  nplayerchange ();
 }
 void
 cmenu2 (unsigned char *message, int size)
 {
-  printf ("entering change menu");
+  netmenu = 0;
   change_menu ();
   gamemode = MENU;
 }
-
-static void
-cmain_menu ()
+/* the host's lists changed: the menu showing them again */
+void
+net_menu_refresh (void)
 {
-  menuchanged = 1;
-  nnumbers = 1;
-  nmenu = 4;
-  menu[0].text = "REGISTER PLAYERS";
-  menu[0].func = register_players;
-  menu[1].text = playertext;
-  menu[1].func = nplayerchange;
-  minim[0].x = XPOSITION (1);
-  minim[0].y = YPOSITION (1);
-  minim[0].line = 1;
-  minim[0].number = &nplayers;
-  minim[0].max = maxnplayers;
-  minim[0].min = 1;
-  minim[0].func = nplayerchange;
-  maxim[0].x = XPOSITION (1) + 8 * 2;
-  maxim[0].y = YPOSITION (1);
-  maxim[0].line = 1;
-  maxim[0].number = &nplayers;
-  maxim[0].max = maxnplayers;
-  maxim[0].min = 1;
-  maxim[0].func = nplayerchange;
-  nplayerchange ();
-#ifdef SOUND
-  menu[2].text = ssound ? "SOUND ON" : (sndinit ? "SOUND OFF" : "SOUND OFF-NOT INITIALIZED");
-#else
-  menu[2].text = "SOUND OFF(NOT AVAIABLE)";
+  if (client && gamemode == MENU && netmenu == 0)
+    change_menu ();
+}
+/* a network game is over, for why: this machine's own game back, and
+   the network menu */
+void
+net_ended (const char *why)
+{
+  extern void     kfield_set (int h);
+  if (keystaken)
+    {
+      memcpy (keys, ownkeys, sizeof (keys));
+      memcpy (rotation, ownrotation, sizeof (rotation));
+      keystaken = 0;
+    }
+  nrockets = netrockets;
+  lastlevel = netlevel;
+  gameplan = netplan;
+  kfield_set (0);
+  clearpoints ();
+  say (why);
+  gamemode = MENU;
+  tbreak = 1;
+  net_menu ();
+}
+
+#ifdef KOULES_NETTEST
+/*
+ * The two-machine test (tests/net/README.md) drives the menus from
+ * KOULNET.CFG rather than from keys, which an emulator under load
+ * drops or doubles: "host N" hosts and starts once N players have
+ * said READY, "join" joins the address in KOULES.LEV and says READY.
+ */
+static void
+net_test (void)
+{
+  static int      role = -1, want, tries;
+  if (role < 0)
+    {
+      FILE           *f = fopen ("KOULNET.CFG", "r");
+      char            w[8] = "";
+      role = 0;
+      if (f != NULL)
+	{
+	  if (fscanf (f, "%7s %d", w, &want) < 1)
+	    w[0] = 0;
+	  fclose (f);
+	}
+      role = !strcmp (w, "host") ? 1 : !strcmp (w, "join") ? 2 : 0;
+    }
+  if (role == 1 && !server && tries++ == 0)
+    net_host ();
+  else if (role == 1 && netmenu == LOBBY)
+    {
+      int             i, ready = 0;
+      for (i = 0; i < nrockets; i++)
+	if (host_player (i) != NULL && strstr (host_player (i), "READY"))
+	  ready++;
+      if (ready >= want)
+	{
+	  fprintf (stderr, "koulnet: starting with %d\n", ready);
+	  host_go ();
+	}
+    }
+  else if (role == 2 && !client && tries < 5 && netmenu != JOINING)
+    {
+      tries++;
+      net_join ();
+      fprintf (stderr, "koulnet: join %s: %s\n", netaddr_of (),
+	       client ? "joined" : netmessage);
+    }
+  else if (role == 2 && client && netmenu == 0 && !joinready
+	   && gamemode == MENU)
+    {
+      fprintf (stderr, "koulnet: ready\n");
+      join_ready ();
+    }
+}
 #endif
-  menu[2].func = setsound;
-  menu[3].text = "QUIT";
-  menu[3].func = quit;
-  selected = 0;
-  fit_selector ();
+
+/* typing the address while the JOIN line is selected */
+static void
+net_typing (void)
+{
+  extern char     netaddr[16];
+  int             k, n = (int) strlen (netaddr);
+  while ((k = TypedKey ()) != 0)
+    {
+      char            c = 0;
+      if (k >= STDLK_0 && k <= STDLK_9)
+	c = '0' + (k - STDLK_0);
+      else if (k >= STDLK_KP0 && k <= STDLK_KP9)
+	c = '0' + (k - STDLK_KP0);
+      else if (k == STDLK_PERIOD || k == STDLK_KP_PERIOD)
+	c = '.';
+      if (c && n < 15)
+	netaddr[n++] = c, netaddr[n] = 0;
+      else if ((k == STDLK_BACKSPACE || k == STDLK_DELETE) && n)
+	netaddr[--n] = 0;
+      else
+	continue;
+      sprintf (joinline, "JOIN %s", netaddr[0] ? netaddr : "(TYPE AN ADDRESS)");
+      menuchanged = 1;
+      fit_selector ();
+    }
 }
 #endif
 /***************************************************************************/
@@ -660,11 +949,9 @@ static void
 main_menu ()
 {
 #ifdef NETSUPPORT
-  if (client)
-    cmain_menu ();
-  else
+  netmenu = 0;
 #endif
-    nmain_menu ();
+  nmain_menu ();
 }
 
 
@@ -845,8 +1132,19 @@ menu_keys ()
   static int      button;
   int             but = 0;
 #endif
-  if (maxim[1].max != maxlevel && !client)
+  if (nnumbers == 2 && maxim[1].max != maxlevel)
     main_menu ();
+#ifdef NETSUPPORT
+#ifdef KOULES_NETTEST
+  net_test ();
+#endif
+  if (netmenu == LOBBY && lobbyseen != host_lobby)
+    lobby ();
+  if (netmenu == NETMENU && selected == 1)
+    net_typing ();
+  else if (netmenu == NETMENU)
+    ClearTyped ();
+#endif
   changed = 0;
   if (IsPressedLeft ())
     {
@@ -902,9 +1200,15 @@ menu_keys ()
   if (IsPressedEsc ())
     {
       if(!esc) {
-      if (client || nnumbers == 2)
+#ifdef NETSUPPORT
+      if (client || server)
 	quit ();
-      to_main_menu ();
+      else
+#endif
+      if (nnumbers == 2)
+	quit ();
+      else
+	to_main_menu ();
       }
       esc=1;
     } else esc=0;

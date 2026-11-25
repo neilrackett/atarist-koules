@@ -109,6 +109,9 @@ void            CopyVSToVS (VScreenType, VScreenType);
 
 void            UpdateInput (void);
 int             GetKey (void);
+/* the keys typed since the last call, one a call, 0 when none */
+int             TypedKey (void);
+void            ClearTyped (void);
 bool            Pressed (void);
 bool            IsPressed (int);
 int             IsPressedDown (void);
@@ -174,6 +177,7 @@ void            OverlayDrop (void);
 void            ErasePoints (void);
 void            FlushPoints (void);
 void            StatusBar (const char *lives, const char *scores);
+void            StatusBarAgain (void);
 void            DirtyAll (void);
 
 /*
