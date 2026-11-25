@@ -20,6 +20,9 @@
  *  Copyright(c)2026 by Neil Rackett                       *
  ************************NR*********************************/
 #ifdef NETSUPPORT
+/* run a few times a frame at most: built for size, which takes a
+   quarter off the network code a game links (4K of 18K) */
+#pragma GCC optimize ("Os")
 #include "koules.h"
 #include "net.h"
 #include "client.h"

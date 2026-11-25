@@ -57,6 +57,9 @@
  * conn[client] - `client', the global "this is a client" flag, 0 on
  * a server - where conn[i] was meant, is conn[i].
  */
+/* run a few times a frame at most: built for size, which takes a
+   quarter off the network code a game links (4K of 18K) */
+#pragma GCC optimize ("Os")
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -134,6 +137,17 @@ drop (int client, const char *why)
   for (i = hostplayers; i < nrockets; i++)
     if (Clientmap[i] == client)
       controls[i].type = C_KEYBOARD, controls[i].mask = 0;
+  if (!started)
+    {
+      /* gone before the start: its players go too, where nobody
+         joined after it (they would otherwise have to be renumbered) */
+      unsigned char   m[HEADSIZE + 1];
+      while (nrockets > hostplayers && conn[Clientmap[nrockets - 1]].gone)
+	nrockets--;
+      PUTCHAR (m, CPLAYERS);
+      PUTCHAR (m + HEADSIZE, nrockets);
+      ssendallreliable (m, HEADSIZE + 1);
+    }
   host_lobby++;
 }
 

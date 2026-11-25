@@ -235,6 +235,16 @@ $(DIST)/KOULNETT.TOS: $(GAMESRC) src/koules.h $(NETHDRS) $(GAMELIBS) | $(DIST)
 	$(CC) $(GAMEFLAGS) $(RESPFLAGS) $(NETFLAGS) -DKOULES_NETTEST $(GAMELINK) -o $@ $(GAMESRC) $(GAMELIBS) $(CLIBS)
 	$(STRIP) $@
 
+# KOULVGAT.TOS: KOULVGA.TOS as KOULNETT.TOS is the game
+VGATOBJ  = $(patsubst %.c,obj/vgat/%.o,$(GAMESRC))
+obj/vgat/%.o: %.c $(GAMEHDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(VGAFLAGS) -DKOULES_NETTEST -c -o $@ $<
+
+$(DIST)/KOULVGAT.TOS: $(VGATOBJ) $(GAMELIBS) | $(DIST)
+	$(CC) -m68000 $(GAMELINK) -o $@ $(VGATOBJ) $(GAMELIBS) -lm $(CLIBS)
+	$(STRIP) $@
+
 $(DIST)/KOULDB.TOS: $(GAMESRC) src/stdl/bench.c src/koules.h $(GAMELIBS) | $(DIST)
 	$(CC) $(GAMEFLAGS) -DKOULES_BENCH $(GAMELINK) -o $@ $(GAMESRC) src/stdl/bench.c $(GAMELIBS) $(CLIBS)
 	$(STRIP) $@

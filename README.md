@@ -36,7 +36,8 @@ and the compositor (a full repaint every frame to dirty rectangles).
 | F              |          | Toggle the frame-timing panel |
 
 The joystick in port 1 drives player one and the menus. Keys are rebindable
-from CONTROL on the main menu and are remembered between sessions.
+from CONTROL on the main menu and are remembered between sessions. In a
+network game Esc leaves the game, and P does nothing.
 
 ## System requirements
 
@@ -135,12 +136,51 @@ It also sits in the root of `dist/KOULES.ST`, so on a machine with the
 coprocessor it can be run from the desktop after quitting the `AUTO` folder
 build.
 
+## Network play
+
+Up to five players on up to five machines, over
+[STinG](https://github.com/th-otto/STinG): one machine hosts and plays, the
+others join it. `KOULES.TOS` and `KOULVGA.TOS` both have it, under NETWORK
+GAME on the main menu.
+
+- Each machine needs STinG 1.20 or later, loaded and working - over an
+  Ethernet cartridge such as MD/Net, a network card, or a serial line - and,
+  with STinG resident, about 1MB of memory. Without STinG the menu says so.
+- **Hosting**: HOST A GAME. The lobby shows this machine's address for the
+  others to type, then every player: this machine's own (as many as PLAYERS
+  on the main menu says, with their usual controls) and each joiner's, READY
+  once they have set up. START GAME takes everyone into the first level;
+  nobody can join after that. Game mode, difficulty and the starting level
+  are the host's.
+- **Joining**: select JOIN, type the host's address (digits and dots,
+  Backspace to correct; it is remembered), and press Return; Esc gives up.
+  This machine's players (PLAYERS on the main menu) get the rockets after the
+  host's, and the first of them steers with this machine's player one keys
+  and joystick. Set the controls up if need be, choose READY, and wait for
+  the host.
+- The host runs the game: every koule and every rocket moves there, and the
+  others draw what it sends them, 25 times a second, so everyone plays at
+  the host's speed. Hosting costs an 8MHz STE a few milliseconds of each
+  40ms frame.
+- Everyone plays the host's arena. An ST's is the smallest, so any machine
+  can join an ST (a TT or a Falcon shows it in the top of its screen); a TT's
+  or a Falcon's `KOULES.TOS` takes joiners on a TT or a Falcon, and
+  `KOULVGA.TOS` only others running `KOULVGA.TOS`. A host too big for a
+  joiner's screen says so when it tries.
+- A joiner that leaves, or is silent for 30 seconds, drops out and its rocket
+  drifts; the host leaving ends the game for everyone, who are told why.
+- On one network there is nothing to set up. Through a router, the host's
+  must pass UDP ports 12345 (joining) and 23000-23003 (one for each joiner)
+  to it.
+- The messages are upstream's own, so a Linux Koules may well join an Atari
+  host or host an Atari; nobody has tried it.
+
+It has been tested in Hatari, two and three machines at once with MD/Net's
+emulated cartridge, STEs, a TT and `KOULVGA.TOS` among them
+([tests/net/README.md](tests/net/README.md)); no real machines yet.
+
 ## To do
 
-- Network play. Upstream's client/server code is on the `lr-sdl` branch and
-  could come back over [STinG](http://sting.atari.org/), though on a shared
-  single screen the 16-colour budget still caps the number of players you can
-  tell apart
 - Five players on one keyboard, which needs around 24 distinguishable hues
 
 ## Original Koules

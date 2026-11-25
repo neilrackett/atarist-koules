@@ -23,12 +23,14 @@ and the compositor (full repaint to dirty rectangles).
 | ------------- | ----- | ------------------------------------------------------------------------------ |
 | `draw.c`      | 722   | sprites, primitives, page flipping, dirty tracking, particles, status bar      |
 | `crawl.c`     | 696   | the perspective scroller, from scaled and cached system-font lines            |
+| `sock.c`      | 636   | upstream's datagram calls (`sock.h`) over STinG's UDP, for network play        |
 | `sound.c`     | 445   | the seven effects, on DMA sound where affordable and on the YM elsewhere       |
 | `init.c`      | 272   | start-up, shutdown, the screen, the page, pre-shift and sample RAM decisions   |
 | `interface.h` | 199   | the backend seam                                                               |
 | `bench.c`     | 196   | the bench in `KOULDB.TOS`: a level from a fixed seed, timed and hashed         |
 | `input.c`     | 166   | keyboard and joystick                                                          |
 | `intro.c`     | 142   | routing the level briefings to the scroller                                    |
+| `sting.h`     | 106   | the parts of STinG's client interface network play calls                       |
 | `font8x8.h`   | 2592  | SDL_gfx's 8x8 font, carried verbatim (LGPL)                                    |
 
 ## Building

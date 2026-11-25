@@ -45,6 +45,9 @@
 
 #ifdef NETSUPPORT
 
+/* run a few times a frame at most: built for size, which takes a
+   quarter off the network code a game links (4K of 18K) */
+#pragma GCC optimize ("Os")
 #include <string.h>
 #include <stdio.h>
 #include <errno.h>

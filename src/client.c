@@ -27,6 +27,9 @@
  * is set. A failure, the host's leaving or its silence ends the game
  * and goes back to the menu, where upstream's client exited.
  */
+/* run a few times a frame at most: built for size, which takes a
+   quarter off the network code a game links (4K of 18K) */
+#pragma GCC optimize ("Os")
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
