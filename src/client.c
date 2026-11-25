@@ -38,14 +38,7 @@
 #include "koules.h"
 #include "client.h"
 #ifdef NETSUPPORT
-extern void     setnplayers (int n);
-extern int      read_objects (unsigned char *buffer, int size, int nodata);
 extern void     effect (int nos);
-extern int      colour_in (int c);
-extern void     cmenu2 (unsigned char *message, int size);
-extern void     net_ended (const char *why);
-extern void     net_menu_refresh (void);
-extern void     net_takekeys (void);
 extern int      ssound;
 char            servername[16];
 int             join_newframe;
@@ -290,7 +283,7 @@ cplayers (unsigned char *message, int size)
   GETCHAR (message, s);
   if (s > MAXROCKETS)
     s = MAXROCKETS;
-  setnplayers (s);
+  nrockets = s;
   net_menu_refresh ();
 }
 static void
@@ -409,29 +402,17 @@ release (void)
   buffer = obuffer = ibuffer = rbuffer = NULL;
 }
 #define VERSION 0
-const char     *
-join_open (void)
+/* the host's answer to our "Koules" at servername, in ibuffer: asked
+   once a second for ten seconds from a port of its own, which Esc
+   gives up; NULL, or why not */
+static const char *
+ask_host (void)
 {
-  static char     why[64];
-  const char     *e;
-  int             socket_c, bytes, gx, gy, tries;
+  const char     *why = "No answer: is a game hosted there?";
+  int             socket_c, bytes = 0, tries;
   long            p;
-  int             localplayers = nrockets;
-  if ((e = NetInit ()) != NULL)
-    return e;
-  if ((buffer = malloc (4 * NETBUFFERSIZE)) == NULL)
-    return "Not enough memory to join";
-  obuffer = buffer + NETBUFFERSIZE;
-  ibuffer = obuffer + NETBUFFERSIZE;
-  rbuffer = ibuffer + NETBUFFERSIZE;
-  rposition = obufferpos = 0;
-  rpos = 0, rcount = 1, rrcount = 0, timeout = 1;
-  quited = 0;
   if ((socket_c = CreateDgramSocket (0)) == -1)
-    {
-      release ();
-      return "STinG would not open a port";
-    }
+    return "STinG would not open a port";
 /*Create connection message */
   memset (buffer, 0, INITPACKETSIZE);
   strcpy ((char *) buffer, "Koules");
@@ -440,17 +421,14 @@ join_open (void)
   PUTSHORT (buffer + 10, GAMEHEIGHT);
   p = (long) STDL_GetTicks () & 0xffffff;	/* upstream's pid */
   PUTLONG (buffer + 12, p);
-  /* ask once a second for ten seconds; Esc gives up */
-  bytes = 0;
   for (tries = 0; tries < 10 && bytes != REPLYSIZE; tries++)
     {
       uint32_t        t0 = STDL_GetTicks ();
       if (DgramSend (socket_c, servername, initport,
 		     (char *) buffer, INITPACKETSIZE) == -1 && errno == EINVAL)
 	{
-	  SocketClose (socket_c);
-	  release ();
-	  return "That is not an address";
+	  why = "That is not an address";
+	  break;
 	}
       while (STDL_GetTicks () - t0 < 1000 && bytes != REPLYSIZE)
 	{
@@ -459,45 +437,48 @@ join_open (void)
 	    {
 	      while (IsPressedEsc ())
 		UpdateInput ();
-	      SocketClose (socket_c);
-	      release ();
-	      return "Gave up";
+	      why = "Gave up";
+	      tries = 10;
+	      break;
 	    }
 	  if (SocketReadable (socket_c))
 	    bytes = DgramReceiveAny (socket_c, (char *) ibuffer, NETBUFFERSIZE);
 	}
     }
   SocketClose (socket_c);
-  if (bytes != REPLYSIZE)
-    {
-      release ();
-      return "No answer: is a game hosted there?";
-    }
+  return bytes == REPLYSIZE ? NULL : why;
+}
+const char     *
+join_open (void)
+{
+  const char     *why;
+  int             gx, gy;
+  long            p;
+  int             localplayers = nrockets;
+  if ((why = NetInit ()) != NULL)
+    return why;
+  if ((buffer = malloc (4 * NETBUFFERSIZE)) == NULL)
+    return "Not enough memory to join";
+  obuffer = buffer + NETBUFFERSIZE;
+  ibuffer = obuffer + NETBUFFERSIZE;
+  rbuffer = ibuffer + NETBUFFERSIZE;
+  rposition = obufferpos = 0;
+  rpos = 0, rcount = 1, rrcount = 0, timeout = 1;
+  quited = 0;
+  if ((why = ask_host ()) != NULL)
+    goto fail;
   GETLONG (ibuffer, port);
   GETSHORT ((ibuffer + 4), gx);
   GETSHORT ((ibuffer + 6), gy);
-  if (port == 0 && gy > GAMEHEIGHT)
-    {
-      release ();
-      sprintf (why, "The host's field is too tall for this screen");
-      return why;
-    }
-  if (port == 0 || gx != GAMEWIDTH)
-    {
-      release ();
-      return "The host is full, or playing";
-    }
-  if ((sock = CreateDgramSocket (0)) == -1)
-    {
-      release ();
-      return "STinG would not open a port";
-    }
-  /* the host's field: this screen's, or shorter (net.c) */
-  if (gy / DIV != MAPHEIGHT)
-    {
-      extern void     kfield_set (int h);
-      kfield_set (gy / DIV);
-    }
+  why = port == 0 && gy > GAMEHEIGHT
+    ? "The host's field is too tall for this screen"
+    : port == 0 || gx != GAMEWIDTH ? "The host is full, or playing"
+    : (sock = CreateDgramSocket (0)) == -1 ? "STinG would not open a port"
+    : NULL;
+  if (why != NULL)
+    goto fail;
+  /* the host's field: this screen's, or shorter (stdl/init.c) */
+  kfield_set (gy / DIV);
   client = 1;
   for (p = 0; p < MAXROCKETS; p++)
     control[p] = 0;
@@ -515,6 +496,9 @@ join_open (void)
   nodata = 0;
   csendbuffer ();
   return (NULL);
+fail:
+  release ();
+  return why;
 }
 void
 join_close (const char *why)

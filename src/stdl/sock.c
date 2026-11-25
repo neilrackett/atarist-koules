@@ -22,6 +22,9 @@
  *   - a passive connection, opened with the socket, which takes what
  *     arrives from a sender the socket has not met (a client's first
  *     packet to the server), and which then belongs to that sender;
+ *     a socket given its port (the server's, which every client's
+ *     first packet comes to) opens another for the next sender, and
+ *     one choosing its own port talks to one peer and needs none;
  *   - a connection to each remote the socket sends to, opened at the
  *     first send with the socket's own local port (UDP_open's extended
  *     addressing: STinG takes the port as given, sharing it).
@@ -54,6 +57,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <mint/osbind.h>
+#include <stdl/stdl_time.h>
 
 #include "sock.h"
 #include "sting.h"
@@ -70,9 +74,8 @@ typedef struct
   int16_t         handle;       /* STinG's                              */
   int8_t          fd;           /* the socket it belongs to             */
   uint8_t         dead;         /* its socket closed: waiting its turn  */
-  uint8_t         passive;      /* opened with no remote                */
-  uint32_t        rhost;        /* the remote it was opened for         */
-  uint16_t        rport;
+  uint32_t        rhost;        /* its remote: 0 while passive and not  */
+  uint16_t        rport;        /* yet bound to a sender                */
   uint32_t        empty;        /* the tick it was last found empty     */
 }
 kconn_t;
@@ -81,9 +84,11 @@ static sting_tpl_t *tpl;
 static kconn_t  conns[NCONN];   /* in the order they were opened        */
 static int      nconns;
 static uint16_t lports[NSOCK];  /* a socket's local port, 0 unused      */
+static uint8_t  listens[NSOCK]; /* given its port: hears new senders    */
 static uint16_t nextport = EPHEMERAL;
-static char     lastaddr[16];
+static uint32_t lastip;         /* the last datagram's sender           */
 static int      lastport;
+static uint32_t drained;        /* when the dead were last emptied      */
 
 /* -1, with errno set */
 static int
@@ -353,51 +358,37 @@ open_conn (int fd, uint32_t rhost, uint16_t rport)
   conns[nconns].handle = h;
   conns[nconns].fd = (int8_t) fd;
   conns[nconns].dead = 0;
-  conns[nconns].passive = rhost == 0;
   conns[nconns].rhost = rhost;
   conns[nconns].rport = rport;
   conns[nconns].empty = 0;
   return nconns++;
 }
 
-/* the remote a connection talks to now: a passive one's first sender */
-static void
-remote_of (const kconn_t * c, uint32_t * host, uint16_t * port)
+/* the sender a connection talks to, 0 for a passive one still waiting
+ * for its first: STinG binds it to that sender for good, so it is asked
+ * until it has one and remembered from then on; a listener then waits
+ * for the next sender on another passive connection */
+static uint32_t
+bound (kconn_t * c)
 {
-  *host = c->rhost;
-  *port = c->rport;
-  if (c->passive)
+  if (c->rhost == 0)
     {
       sting_cib_t    *cib = CNgetinfo (c->handle);
-      if (InRam (cib))
-	*host = cib->address.rhost, *port = cib->address.rport;
+      if (InRam (cib) && cib->address.rhost)
+	{
+	  c->rhost = cib->address.rhost;
+	  c->rport = cib->address.rport;
+	  if (listens[c->fd])
+	    (void) open_conn (c->fd, 0, 0);
+	}
     }
-}
-
-/* a socket takes datagrams from anyone: once its passive connection is
- * a sender's, another passive one waits for the next (a server's second
- * client's first packet) */
-static void
-keep_listening (int fd)
-{
-  int             i;
-
-  for (i = 0; i < nconns; i++)
-    if (conns[i].fd == fd && !conns[i].dead && conns[i].passive)
-      {
-	uint32_t        h;
-	uint16_t        p;
-	remote_of (&conns[i], &h, &p);
-	if (h == 0)
-	  return;
-      }
-  (void) open_conn (fd, 0, 0);
+  return c->rhost;
 }
 
 static uint32_t
 tick (void)
 {
-  return *(volatile uint32_t *) 0x4BAUL;
+  return STDL_GetHz200 ();
 }
 
 /* datagrams waiting on connection i, asked of STinG at most once a tick
@@ -437,6 +428,7 @@ CreateDgramSocket (int port)
     ;
   if (fd == NSOCK)
     return fail (EMFILE);
+  listens[fd] = port != 0;
   if (port == 0)
     {
       port = nextport++;
@@ -476,25 +468,6 @@ GetPortNum (int fd)
   return fd >= 0 && fd < NSOCK ? lports[fd] : -1;
 }
 
-char           *
-GetSockAddr (int fd)
-{
-  static char     buf[16];
-  int             i;
-
-  for (i = 0; i < nconns; i++)
-    if (conns[i].fd == fd && !conns[i].dead)
-      {
-	sting_cib_t    *cib = CNgetinfo (conns[i].handle);
-	if (InRam (cib) && cib->address.lhost)
-	  {
-	    format_ip (buf, cib->address.lhost);
-	    return buf;
-	  }
-      }
-  return (char *) "0.0.0.0";
-}
-
 int
 SocketReadable (int fd)
 {
@@ -503,49 +476,66 @@ SocketReadable (int fd)
   for (i = 0; i < nconns; i++)
     if (conns[i].fd == fd && !conns[i].dead && waiting (i))
       return 1;
-  /* the dead are drained as anyone reads */
-  for (i = 0; i < nconns; i++)
-    if (conns[i].dead)
-      (void) waiting (i);
+  /* the dead (a closed socket's, waiting for those opened after them)
+     are drained as anyone reads, once a second */
+  if (tick () - drained >= 200)
+    {
+      drained = tick ();
+      for (i = 0; i < nconns; i++)
+	if (conns[i].dead)
+	  (void) waiting (i);
+    }
   return 0;
 }
 
+/* the next datagram on fd, taken straight from the connections not
+ * found empty this tick (SocketReadable has just counted them) */
 int
 DgramReceiveAny (int fd, char *buf, int size)
 {
+  const uint32_t  now = tick ();
   int             i;
 
   for (i = 0; i < nconns; i++)
     {
       kconn_t        *c = &conns[i];
       sting_ndb_t    *ndb;
-      uint32_t        host;
-      uint16_t        port;
       int             n;
 
-      if (c->fd != fd || c->dead || !waiting (i))
+      if (c->fd != fd || c->dead || c->empty == now)
 	continue;
       ndb = CNget_NDB (c->handle);
       if (!InRam (ndb))
-	continue;
+	{
+	  c->empty = now;
+	  continue;
+	}
       n = ndb->len < size ? ndb->len : size;
       memcpy (buf, ndb->ndata, (size_t) n);
       KRfree (ndb->ptr);
       KRfree (ndb);
-      remote_of (c, &host, &port);
-      format_ip (lastaddr, host);
-      lastport = port;
-      if (c->passive)
-	keep_listening (fd);
+      lastip = bound (c);
+      lastport = c->rport;
       return n;
     }
   return fail (EWOULDBLOCK);
 }
 
-int
-DgramReceiveConnected (int fd, char *buf, int size)
+/* the live connection of fd to ip:port, or -1; with ask, the passive
+ * ones STinG may have bound since they were last read are asked too */
+static int
+find (int fd, uint32_t ip, int port, int ask)
 {
-  return DgramReceiveAny (fd, buf, size);
+  int             i;
+
+  for (i = 0; i < nconns; i++)
+    {
+      kconn_t        *c = &conns[i];
+      if (c->fd == fd && !c->dead && (c->rhost || (ask && bound (c)))
+	  && c->rhost == ip && c->rport == port)
+	return i;
+    }
+  return -1;
 }
 
 int
@@ -556,17 +546,8 @@ DgramSend (int fd, char *host, int port, char *sbuf, int size)
 
   if (fd < 0 || fd >= NSOCK || !lports[fd] || ip == 0)
     return fail (EINVAL);
-  for (i = 0; i < nconns; i++)
-    {
-      uint32_t        h;
-      uint16_t        p;
-      if (conns[i].fd != fd || conns[i].dead)
-	continue;
-      remote_of (&conns[i], &h, &p);
-      if (h == ip && p == port)
-	break;
-    }
-  if (i == nconns && (i = open_conn (fd, ip, (uint16_t) port)) < 0)
+  if ((i = find (fd, ip, port, 0)) < 0 && (i = find (fd, ip, port, 1)) < 0
+      && (i = open_conn (fd, ip, (uint16_t) port)) < 0)
     return fail (ENOMEM);
   r = UDP_send (conns[i].handle, sbuf, (int16_t) size);
   if (r < 0)
@@ -574,63 +555,25 @@ DgramSend (int fd, char *host, int port, char *sbuf, int size)
   return size;
 }
 
-int
-DgramConnect (int fd, char *host, int port)
-{
-  (void) fd;
-  (void) port;
-  return parse_ip (host) ? 0 : -1;
-}
-
+/* formatted when asked: the host asks only of a new player's packets */
 char           *
 DgramLastaddr (void)
 {
-  return lastaddr;
+  static char     buf[16];
+  static uint32_t shown;
+
+  if (lastip != shown)
+    {
+      format_ip (buf, lastip);
+      shown = lastip;
+    }
+  return buf;
 }
 
 int
 DgramLastport (void)
 {
   return lastport;
-}
-
-/* what BSD sockets need and STinG does not */
-void
-SetTimeout (int s, int us)
-{
-  (void) s;
-  (void) us;
-}
-
-int
-SetSocketReceiveBufferSize (int fd, int size)
-{
-  (void) fd;
-  (void) size;
-  return 0;
-}
-
-int
-SetSocketSendBufferSize (int fd, int size)
-{
-  (void) fd;
-  (void) size;
-  return 0;
-}
-
-int
-SetSocketNonBlocking (int fd, int flag)
-{
-  (void) fd;
-  (void) flag;
-  return 0;
-}
-
-int
-GetSocketError (int fd)
-{
-  (void) fd;
-  return 0;
 }
 
 #endif /* NETSUPPORT */

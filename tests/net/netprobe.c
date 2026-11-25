@@ -22,7 +22,7 @@
 static unsigned long
 ticks (void)
 {
-  return *(volatile unsigned long *) 0x4BAUL;
+  return STDL_GetHz200 ();
 }
 
 /* a datagram on fd within limit ticks, or -1 */

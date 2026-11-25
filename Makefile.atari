@@ -172,9 +172,12 @@ $(SFP004_LIB):
 # KOULBNCH.CFG instead.
 RESPFLAGS = -DKOULES_RESPONSIVE=1
 
-$(DIST)/KOULES.TOS: $(GAMESRC) src/koules.h src/sound.h src/physics.h src/fixed.h src/gamedim.h \
-                    src/stdl/interface.h src/stdl/font8x8.h src/text.h $(NETHDRS) \
-                    $(GAMELIBS) | $(DIST)
+# what every build of the game includes
+GAMEHDRS = src/koules.h src/sound.h src/physics.h src/fixed.h \
+           src/gamedim.h src/stdl/interface.h src/stdl/font8x8.h src/text.h \
+           $(NETHDRS)
+
+$(DIST)/KOULES.TOS: $(GAMESRC) $(GAMEHDRS) $(GAMELIBS) | $(DIST)
 	$(CC) $(GAMEFLAGS) $(RESPFLAGS) $(NETFLAGS) $(GAMELINK) -o $@ $(GAMESRC) $(GAMELIBS) $(CLIBS)
 	$(STRIP) $@
 
@@ -190,9 +193,6 @@ $(DIST)/KOULES.TOS: $(GAMESRC) src/koules.h src/sound.h src/physics.h src/fixed.
 VGAFLAGS = $(filter-out -m68000,$(GAMEFLAGS)) -m68020-60 -msoft-float \
            -DKOULES_WIDE $(NETFLAGS)
 VGAOBJ   = $(patsubst %.c,obj/vga/%.o,$(GAMESRC))
-GAMEHDRS = src/koules.h src/sound.h src/physics.h src/fixed.h \
-           src/gamedim.h src/stdl/interface.h src/stdl/font8x8.h src/text.h \
-           $(NETHDRS)
 
 obj/vga/%.o: %.c $(GAMEHDRS)
 	@mkdir -p $(dir $@)
@@ -228,10 +228,9 @@ $(DIST)/SFXTEST.TOS: $(GAMESRC) src/koules.h src/sound.h $(GAMELIBS) | $(DIST)
 	$(CC) $(GAMEFLAGS) $(RESPFLAGS) -DKOULES_SOUNDTEST $(GAMELINK) -o $@ $(GAMESRC) $(GAMELIBS) $(CLIBS)
 	$(STRIP) $@
 
-# The game with its bench (stdl/bench.c, KOULBNCH.CFG).
 # KOULNETT.TOS: the game, driving its network menus from KOULNET.CFG
 # for the two-machine test (tests/net/README.md)
-$(DIST)/KOULNETT.TOS: $(GAMESRC) src/koules.h $(NETHDRS) $(GAMELIBS) | $(DIST)
+$(DIST)/KOULNETT.TOS: $(GAMESRC) $(GAMEHDRS) $(GAMELIBS) | $(DIST)
 	$(CC) $(GAMEFLAGS) $(RESPFLAGS) $(NETFLAGS) -DKOULES_NETTEST $(GAMELINK) -o $@ $(GAMESRC) $(GAMELIBS) $(CLIBS)
 	$(STRIP) $@
 
@@ -245,6 +244,7 @@ $(DIST)/KOULVGAT.TOS: $(VGATOBJ) $(GAMELIBS) | $(DIST)
 	$(CC) -m68000 $(GAMELINK) -o $@ $(VGATOBJ) $(GAMELIBS) -lm $(CLIBS)
 	$(STRIP) $@
 
+# The game with its bench (stdl/bench.c, KOULBNCH.CFG).
 $(DIST)/KOULDB.TOS: $(GAMESRC) src/stdl/bench.c src/koules.h $(GAMELIBS) | $(DIST)
 	$(CC) $(GAMEFLAGS) -DKOULES_BENCH $(GAMELINK) -o $@ $(GAMESRC) src/stdl/bench.c $(GAMELIBS) $(CLIBS)
 	$(STRIP) $@

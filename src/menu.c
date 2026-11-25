@@ -334,18 +334,8 @@ levelchange ()
 static void
 quit ()
 {
-#ifdef NETSUPPORT
-  if (client)
-    {
-      join_close ("The player left");
-      return;
-    }
-  if (server)
-    {
-      host_close ("The host ended the game");
-      return;
-    }
-#endif
+  if (net_leave ())
+    return;
   uninitialize ();
   exit (0);
 }
@@ -635,14 +625,14 @@ static int      netrockets, netlevel, netplan;	/* the menu's, kept */
 static char     lobbytext[MAXROCKETS + 1][40];
 static void     lobby (void);
 static void     host_go ();
-#ifdef KOULES_NETTEST
-static const char *
-netaddr_of (void)
+
+/* the JOIN line, with the address typed so far */
+static void
+joinline_set (void)
 {
-  extern char     netaddr[16];
-  return netaddr;
+  sprintf (joinline, "JOIN %s",
+	   servername[0] ? servername : "(TYPE AN ADDRESS)");
 }
-#endif
 
 static void
 nothing ()
@@ -653,13 +643,12 @@ nothing ()
 static void
 net_menu ()
 {
-  extern char     netaddr[16];
   menuchanged = 1;
   netmenu = NETMENU;
   nnumbers = 0;
   menu[0].text = "HOST A GAME";
   menu[0].func = net_host;
-  sprintf (joinline, "JOIN %s", netaddr[0] ? netaddr : "(TYPE AN ADDRESS)");
+  joinline_set ();
   menu[1].text = joinline;
   menu[1].func = net_join;
   menu[2].text = "BACK TO MAIN MENU";
@@ -712,15 +701,13 @@ net_host ()
 static void
 net_join ()
 {
-  extern char     netaddr[16];
   static char     line[40];
   const char     *why;
-  if (!netaddr[0])
+  if (!servername[0])
     return;
   netrockets = nrockets, netlevel = lastlevel, netplan = gameplan;
   save_rc ();			/* keeps the address */
-  strcpy (servername, netaddr);
-  sprintf (line, "JOINING %s - ESC GIVES UP", netaddr);
+  sprintf (line, "JOINING %s - ESC GIVES UP", servername);
   net_wait (line);
   why = join_open ();
   if (why != NULL)
@@ -734,7 +721,7 @@ net_join ()
   menuchanged = 1;
   netmenu = JOINING;
   nnumbers = 0;
-  sprintf (line, "JOINED %s", netaddr);
+  sprintf (line, "JOINED %s", servername);
   menu[0].text = line;
   menu[0].func = nothing;
   menu[1].text = "LEAVE";
@@ -819,12 +806,6 @@ net_takekeys (void)
       }
 }
 
-/* the joiner's count of players, from the host */
-void
-setnplayers (int n)
-{
-  nrockets = n;
-}
 void
 cmenu2 (unsigned char *message, int size)
 {
@@ -844,13 +825,16 @@ net_menu_refresh (void)
 void
 net_ended (const char *why)
 {
-  extern void     kfield_set (int h);
+  int             i;
   if (keystaken)
     {
       memcpy (keys, ownkeys, sizeof (keys));
       memcpy (rotation, ownrotation, sizeof (rotation));
       keystaken = 0;
     }
+  /* every rocket this machine's again */
+  for (i = 0; i < MAXROCKETS; i++)
+    control[i] = 1;
   nrockets = netrockets;
   lastlevel = netlevel;
   gameplan = netplan;
@@ -860,6 +844,18 @@ net_ended (const char *why)
   gamemode = MENU;
   tbreak = 1;
   net_menu ();
+}
+
+int
+net_leave (void)
+{
+  if (client)
+    join_close ("The player left");
+  else if (server)
+    host_close ("The host ended the game");
+  else
+    return 0;
+  return 1;
 }
 
 #ifdef KOULES_NETTEST
@@ -904,7 +900,7 @@ net_test (void)
     {
       tries++;
       net_join ();
-      fprintf (stderr, "koulnet: join %s: %s\n", netaddr_of (),
+      fprintf (stderr, "koulnet: join %s: %s\n", servername,
 	       client ? "joined" : netmessage);
     }
   else if (role == 2 && client && netmenu == 0 && !joinready
@@ -920,24 +916,18 @@ net_test (void)
 static void
 net_typing (void)
 {
-  extern char     netaddr[16];
-  int             k, n = (int) strlen (netaddr);
-  while ((k = TypedKey ()) != 0)
+  int             c, n = (int) strlen (servername);
+  /* characters as TOS's keyboard tables give them (STDL's unicode),
+     so the digits are wherever this keyboard has them */
+  while ((c = TypedKey ()) != 0)
     {
-      char            c = 0;
-      if (k >= STDLK_0 && k <= STDLK_9)
-	c = '0' + (k - STDLK_0);
-      else if (k >= STDLK_KP0 && k <= STDLK_KP9)
-	c = '0' + (k - STDLK_KP0);
-      else if (k == STDLK_PERIOD || k == STDLK_KP_PERIOD)
-	c = '.';
-      if (c && n < 15)
-	netaddr[n++] = c, netaddr[n] = 0;
-      else if ((k == STDLK_BACKSPACE || k == STDLK_DELETE) && n)
-	netaddr[--n] = 0;
+      if (((c >= '0' && c <= '9') || c == '.') && n < 15)
+	servername[n++] = (char) c, servername[n] = 0;
+      else if ((c == 8 || c == 127) && n)
+	servername[--n] = 0;
       else
 	continue;
-      sprintf (joinline, "JOIN %s", netaddr[0] ? netaddr : "(TYPE AN ADDRESS)");
+      joinline_set ();
       menuchanged = 1;
       fit_selector ();
     }
@@ -1200,12 +1190,8 @@ menu_keys ()
   if (IsPressedEsc ())
     {
       if(!esc) {
-#ifdef NETSUPPORT
-      if (client || server)
-	quit ();
-      else
-#endif
-      if (nnumbers == 2)
+      /* a network game's Esc leaves it, as the main menu's quits */
+      if (client || server || nnumbers == 2)
 	quit ();
       else
 	to_main_menu ();

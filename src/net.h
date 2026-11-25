@@ -72,5 +72,16 @@
 /* frames (1/25s) a peer may be silent before it is taken for gone */
 #define NETSILENCE (25 * 10)
 extern int      initport;
+
+/* the game's side of a network game: menu.c's and objectsio.c's */
+void            net_ended (const char *why);
+void            net_takekeys (void);
+void            net_menu_refresh (void);
+void            cmenu2 (unsigned char *message, int size);
+void            trim_objects (void);
+int             write_objects (unsigned char *buffer);
+int             read_objects (unsigned char *buffer, int size, int nodata);
+int             colour_out (int c);
+int             colour_in (int c);
 #endif
 #endif

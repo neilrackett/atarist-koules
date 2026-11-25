@@ -429,6 +429,8 @@ SetScreen (VScreenType screen)
   current = screen;
 }
 
+static void     status_lost (void);
+
 void
 ClearScreen (void)
 {
@@ -443,6 +445,7 @@ ClearScreen (void)
       memset (nptout, 0, sizeof (nptout));
       drop_overlay ();
       DirtyAll ();
+      status_lost ();
     }
 }
 
@@ -662,9 +665,10 @@ DrawWhiteMaskedText (int x, int y, char *s)
 static char     lastlives[64];
 static char     lastscores[64];
 
-/* the bar painted again wherever it now is (a new field height) */
-void
-StatusBarAgain (void)
+/* the bar gone with a cleared screen (or moved with the field's
+   height, which clears it): painted again at the next frame */
+static void
+status_lost (void)
 {
   lastlives[0] = lastscores[0] = 0;
 }

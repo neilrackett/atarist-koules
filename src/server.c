@@ -121,9 +121,6 @@ static void     ssendbegining (int client, unsigned char *message, int size);
 static void     ssendreliable (int client, unsigned char *message, int size);
 static void     ssendallreliable (unsigned char *message, int size);
 static void     ssendbuffers (void);
-extern int      write_objects (unsigned char *buffer);
-extern int      colour_out (int c);
-extern void     net_ended (const char *why);
 
 /* the client's players let go of their controls */
 static void
@@ -518,7 +515,7 @@ closeSockets (void)
 void
 host_close (const char *why)
 {
-  int             n, i;
+  int             n;
   if (!server)
     return;
   PUTHEAD (CQUITS);
@@ -530,15 +527,10 @@ host_close (const char *why)
       ssendbuffers ();
     }
   closeSockets ();
-  free (conn);
   free (buffer);
-  conn = NULL;
-  buffer = ibuffer = NULL;
+  buffer = ibuffer = NULL, conn = NULL;
   server = 0;
   connected = 0;
-  for (i = 0; i < MAXROCKETS; i++)
-    control[i] = 1;
-  nrockets = hostplayers;
   net_ended (why);
 }
 int
@@ -676,13 +668,15 @@ client_message (int i)
       pos += size;
     }
 }
+/* the positions, packed for the first player due them this frame:
+   none are while joiners read their briefings, nor on the frames a
+   slow one skips */
 static void
 wposs (void)
 {
-  int             size;
+  int             size = -1;
   int             i;
-  PUTHEAD (CPOS);
-  size = write_objects (buffer + 1);
+  trim_objects ();
   for (i = 0; i < connected; i++)
     {
       conn[i].sent = 0;
@@ -699,6 +693,11 @@ wposs (void)
 	      conn[i].sent = 1;
 	      conn[i].sentframes++;
 	      conn[i].counter -= conn[i].allframes;
+	      if (size < 0)
+		{
+		  PUTHEAD (CPOS);
+		  size = write_objects (buffer + 1);
+		}
 	      ssend (i, buffer, size + HEADSIZE);
 	    }
 	}
@@ -761,15 +760,6 @@ host_start (void)
      which would cross the level's CLEVEL that follows at once: the
      level brings every client into the game by itself */
 }
-int
-host_joined (void)
-{
-  int             i, n = 0;
-  for (i = 0; server && i < connected; i++)
-    if (!conn[i].gone)
-      n++;
-  return n;
-}
 /* player n's machine, its state in brackets; NULL for the host's */
 const char     *
 host_player (int n)
@@ -790,19 +780,16 @@ host_open (void)
   int             i;
   if ((why = NetInit ()) != NULL)
     return why;
-  conn = malloc (MAXCLIENTS * sizeof (*conn));
-  buffer = malloc (2 * NETBUFFERSIZE);
-  if (conn == NULL || buffer == NULL)
-    {
-      free (conn), free (buffer);
-      conn = NULL, buffer = NULL;
-      return "Not enough memory to host";
-    }
+  /* the two buffers, then the players' connections */
+  if ((buffer = malloc (2 * NETBUFFERSIZE
+			+ MAXCLIENTS * sizeof (*conn))) == NULL)
+    return "Not enough memory to host";
   ibuffer = buffer + NETBUFFERSIZE;
+  conn = (struct conn *) (ibuffer + NETBUFFERSIZE);
   if ((Socket = CreateDgramSocket (initport)) == -1)
     {
-      free (conn), free (buffer);
-      conn = NULL, buffer = NULL;
+      free (buffer);
+      buffer = ibuffer = NULL, conn = NULL;
       return "STinG would not listen on port 12345";
     }
   host_address = NetLocalAddr ();

@@ -417,10 +417,8 @@ init_objects ()
     SEffect (lastlevel, nos);
 #endif
   effect (nos);
-#ifdef NETSUPPORT
   if (server)
     gamemode = PREGAME;
-#endif
 
 }
 

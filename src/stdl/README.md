@@ -23,7 +23,7 @@ and the compositor (full repaint to dirty rectangles).
 | ------------- | ----- | ------------------------------------------------------------------------------ |
 | `draw.c`      | 722   | sprites, primitives, page flipping, dirty tracking, particles, status bar      |
 | `crawl.c`     | 696   | the perspective scroller, from scaled and cached system-font lines            |
-| `sock.c`      | 636   | upstream's datagram calls (`sock.h`) over STinG's UDP, for network play        |
+| `sock.c`      | 579   | upstream's datagram calls (`sock.h`) over STinG's UDP, for network play        |
 | `sound.c`     | 445   | the seven effects, on DMA sound where affordable and on the YM elsewhere       |
 | `init.c`      | 272   | start-up, shutdown, the screen, the page, pre-shift and sample RAM decisions   |
 | `interface.h` | 199   | the backend seam                                                               |

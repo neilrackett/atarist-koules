@@ -97,12 +97,26 @@ extern int      k256;
 
 #define C_BG      0             /* flat playfield; also the sprite key */
 #define C_KEY     0
-#define C_WHITE   (k256 ? 255 : 1)
-#define C_RED     (k256 ? 64 : 2)
-#define C_GREEN   (k256 ? 128 : 5)
-#define C_BLUE    (k256 ? 160 : 8)
-#define C_YELLOW  (k256 ? 96 : 11)
-#define C_GREY    (k256 ? 192 : 14)
+/* each ramp's base in 256 colours and in 16, which a network game's
+   wire carries as the 256 (objectsio.c) */
+#define C256_WHITE 255
+#define C256_RED   64
+#define C256_GREEN 128
+#define C256_BLUE  160
+#define C256_YELLOW 96
+#define C256_GREY  192
+#define C16_WHITE  1
+#define C16_RED    2
+#define C16_GREEN  5
+#define C16_BLUE   8
+#define C16_YELLOW 11
+#define C16_GREY   14
+#define C_WHITE   (k256 ? C256_WHITE : C16_WHITE)
+#define C_RED     (k256 ? C256_RED : C16_RED)
+#define C_GREEN   (k256 ? C256_GREEN : C16_GREEN)
+#define C_BLUE    (k256 ? C256_BLUE : C16_BLUE)
+#define C_YELLOW  (k256 ? C256_YELLOW : C16_YELLOW)
+#define C_GREY    (k256 ? C256_GREY : C16_GREY)
 
 #define RAMPLEN(base)   (k256 ? ((base) == C_WHITE ? 1 : 32) \
                          : (base) == C_GREY ? 2 : ((base) == C_WHITE ? 1 : 3))
@@ -410,6 +424,8 @@ extern struct control controls[5];
 extern int      lastlevel, maxlevel;
 #ifdef NETSUPPORT
 extern int      client, server;
+/* leave the network game this machine is in: 0 if it is in none */
+int             net_leave (void);
 #endif
 #ifdef SOUND
 extern int      sndinit;
@@ -505,6 +521,7 @@ extern int      create_letter (void);
 #ifndef NETSUPPORT
 #define client 0
 #define server 0
+#define net_leave() 0
 #endif
 
 #endif

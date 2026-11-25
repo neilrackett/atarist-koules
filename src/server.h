@@ -17,8 +17,7 @@ void            host_frame (void);
 void            host_start (void);
 /* the game ends for everyone, with why */
 void            host_close (const char *why);
-/* the lobby: how many have joined, and player n's machine or NULL */
-int             host_joined (void);
+/* the lobby: player n's machine, or NULL for the host's */
 const char     *host_player (int n);
 extern const char *host_address;   /* this machine's, or NULL */
 extern int      host_lobby;         /* bumped when the lobby changes */

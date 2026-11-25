@@ -100,6 +100,10 @@ initialize (void)
       fprintf (stderr, "STDL_Init: %s\n", STDL_GetError ());
       return -1;
     }
+#ifdef NETSUPPORT
+  /* keys as characters too, for typing an address (TypedKey) */
+  STDL_EnableUNICODE (1);
+#endif
 
 #ifdef KOULES_SFP004
   /* The CIR at $FFFA40 is supervisor-only address space.  STDL_Init
@@ -224,7 +228,6 @@ kfield_set (int h)
   drawbackground ();
   SetScreen (backscreen);
   ClearScreen ();
-  StatusBarAgain ();
 }
 #endif
 

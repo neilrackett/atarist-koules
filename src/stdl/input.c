@@ -22,8 +22,9 @@ static const uint8_t *keystate;
 static int      nkeys;
 static int      sawdown;
 static int      last_pressed;
-/* typed keys, oldest first, for typing an address: a key's down
-   comes once, where the key state only says it is held */
+/* typed characters, oldest first, for typing an address: a key's
+   down comes once, where the key state only says it is held, and as
+   the character TOS's keyboard tables give it (STDL_EnableUNICODE) */
 static int      typed[8];
 static unsigned typedin, typedout;
 
@@ -67,8 +68,8 @@ UpdateInput (void)
 	case STDL_KEYDOWN:
 	  last_pressed = e.key.keysym.sym;
 	  sawdown = 1;
-	  if (typedin - typedout < 8)
-	    typed[typedin++ & 7] = e.key.keysym.sym;
+	  if (e.key.keysym.unicode && typedin - typedout < 8)
+	    typed[typedin++ & 7] = e.key.keysym.unicode;
 	  break;
 	case STDL_KEYUP:
 	  last_pressed = 0;

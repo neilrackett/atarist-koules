@@ -109,7 +109,7 @@ void            CopyVSToVS (VScreenType, VScreenType);
 
 void            UpdateInput (void);
 int             GetKey (void);
-/* the keys typed since the last call, one a call, 0 when none */
+/* the characters typed since the last call, one a call, 0 when none */
 int             TypedKey (void);
 void            ClearTyped (void);
 bool            Pressed (void);
@@ -177,7 +177,9 @@ void            OverlayDrop (void);
 void            ErasePoints (void);
 void            FlushPoints (void);
 void            StatusBar (const char *lives, const char *scores);
-void            StatusBarAgain (void);
+/* the playfield h rows high, or the screen's own for 0: a network
+   game's is the host's (stdl/init.c) */
+void            kfield_set (int h);
 void            DirtyAll (void);
 
 /*

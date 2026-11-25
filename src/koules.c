@@ -60,7 +60,9 @@ int             sndinit = 1;
 #endif
 
 int             lastlevel = 0, maxlevel = 0;
-unsigned char   control[MAXROCKETS];
+/* which rockets this machine's players steer: all of them but in a
+   network game, where the host's and each joiner's are their own */
+unsigned char   control[MAXROCKETS] = { [0 ... MAXROCKETS - 1] = 1 };
 struct control  controls[MAXROCKETS];
 int             nomouse = 0;
 int             textcolor;
@@ -708,13 +710,7 @@ process_keys ()
 	{
 	  while (IsPressedEsc ())
 	    UpdateInput ();
-#ifdef NETSUPPORT
-	  if (client)
-	    join_close ("The player left");
-	  else if (server)
-	    host_close ("The host ended the game");
-	  else
-#endif
+	  if (!net_leave ())
 	    gamemode = MENU;
 	  break;
 	}
@@ -730,7 +726,7 @@ process_keys ()
 	    continue;
 #endif
 #ifdef NETSUPPORT
-	  if ((client || server) && !control[i])
+	  if (!control[i])
 	    continue;	/* another machine's player */
 #endif
 	  if (object[i].type != ROCKET)

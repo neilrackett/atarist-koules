@@ -24,6 +24,7 @@
    quarter off the network code a game links (4K of 18K) */
 #pragma GCC optimize ("Os")
 #include "koules.h"
+#include "physics.h"
 #include "net.h"
 #include "client.h"
 #include "server.h"
@@ -106,10 +107,7 @@ rot_out (OVROT r)
   return (unsigned) (r * 16.0 / M_PI);
 #else
   int             d = r;
-  while (d < 0)
-    d += 360;
-  while (d >= 360)
-    d -= 360;
+  ANGWRAP (d);
   return (unsigned) (d * 2913) >> 15;   /* d * 32 / 360 */
 #endif
 }
@@ -130,8 +128,12 @@ rot_in (unsigned x)
  * of the 640x480 screen have their own bases (koules.h), so a host
  * and a joiner of different depths still agree.
  */
-static const unsigned char base16[] = { 1, 2, 5, 8, 11, 14 };
-static const unsigned char base256[] = { 255, 64, 128, 160, 96, 192 };
+static const unsigned char base16[] = {
+  C16_WHITE, C16_RED, C16_GREEN, C16_BLUE, C16_YELLOW, C16_GREY
+};
+static const unsigned char base256[] = {
+  C256_WHITE, C256_RED, C256_GREEN, C256_BLUE, C256_YELLOW, C256_GREY
+};
 
 int
 colour_out (int c)
@@ -283,6 +285,17 @@ read_object (int i, int nodata)
 	accel (i, OVAL (1.0));
     }
 }
+/* the count down to the last object alive or dying: upstream's, every
+   frame the host plays */
+void
+trim_objects (void)
+{
+  nobjects--;
+  while (nobjects >= 0 && object[nobjects].live == 0 && object[nobjects].time == 0)
+    nobjects--;
+  nobjects++;
+}
+/* the objects into buffer, trimmed already; the bytes written */
 int
 write_objects (unsigned char *buffer)
 {
@@ -290,11 +303,6 @@ write_objects (unsigned char *buffer)
   wp = buffer;
   wacc = 0;
   wbits = 0;
-  /*Optimize number of objects */
-  nobjects--;
-  while (nobjects >= 0 && object[nobjects].live == 0 && object[nobjects].time == 0)
-    nobjects--;
-  nobjects++;
   /*Put number of object at the beggining of packet */
   put (nobjects, 8);
   /*Put all objects */
@@ -322,9 +330,12 @@ read_objects (unsigned char *buffer, int size, int nodata)
 	return 0;
       read_object (i, nodata);
     }
-  nobjects = n;
-  for (; i < MAXOBJECT; i++)
+  /* every pass over the objects stops at the count, so the slots a
+     shorter packet leaves are cleared up to the old one: upstream
+     cleared all 255 a packet, an estimated 2ms of an 8MHz 68000's */
+  for (; i < nobjects; i++)
     object[i].live = 0;
+  nobjects = n;
   return (rp - buffer);
 }
 #endif
