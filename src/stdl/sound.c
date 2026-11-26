@@ -19,7 +19,7 @@
  *   DMA  STE/Mega STE with the RAM to hold the samples: the seven
  *        upstream sounds resampled to 6258 Hz (the .WAV files in
  *        assets, built by tools/mksounds.sh), played one at a time
- *        straight out of RAM by the hardware.
+ *        straight out of ST RAM by the hardware.
  *   YM   everything else - a plain 8 MHz ST has no DMA sound at
  *        all, and a 512K machine has no room for 120K of samples.
  *        Seven step effects approximate the same seven events on
@@ -55,6 +55,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #ifdef __MINT__
 #include <mint/osbind.h>
@@ -191,6 +192,9 @@ static const STDL_Sfx *const ymfx[NSOUNDS] = {
 /* the samples, signed 8-bit at SAMPLE_RATE, played where they lie */
 static uint8_t *sample[NSOUNDS];
 static uint32_t samplelen[NSOUNDS];
+/* 1 where a sample is a copy in ST RAM of its own (Mfree), 0 where it
+   is STDL_LoadWAV's buffer (STDL_FreeWAV) */
+static char     stcopy[NSOUNDS];
 
 /* what is on the DMA now, and when it started */
 static signed char dmaprio = -1;
@@ -239,11 +243,67 @@ pick_voice (int p)
   return (worstp < p) ? worst : -1;
 }
 
+static void
+free_sample (int k)
+{
+#ifdef __MINT__
+  if (stcopy[k])
+    Mfree (sample[k]);
+  else
+#endif
+    STDL_FreeWAV (sample[k]);
+  sample[k] = NULL;
+  stcopy[k] = 0;
+}
+
+#ifdef __MINT__
+static long
+read_phystop (void)
+{
+  return *(volatile long *) 0x42EL;	/* the top of ST RAM */
+}
+#endif
+
+/*
+ * The DMA reads ST RAM only, and STDL_LoadWAV's buffer is malloc's,
+ * which on a machine with TT-RAM or other alt-RAM is usually there:
+ * STDL_PlaySample refuses it, and a TT with TT-RAM played nothing.
+ * So a sample past the top of ST RAM is copied into a block of its
+ * own below it (Mxalloc mode 0, which every TOS with alt-RAM has);
+ * one already below it plays where it lies, as on every ST.
+ */
+static int
+to_stram (int k)
+{
+#ifdef __MINT__
+  const unsigned long top = (unsigned long) Supexec (read_phystop);
+  const uint32_t  len = samplelen[k];
+  long            st;
+
+  if ((unsigned long) sample[k] + len <= top)
+    return 0;
+  st = Mxalloc ((long) len, 0);
+  if (st <= 0)
+    return -1;
+  if ((unsigned long) st + len > top)
+    {
+      Mfree (st);
+      return -1;
+    }
+  memcpy ((void *) st, sample[k], len);
+  STDL_FreeWAV (sample[k]);
+  sample[k] = (uint8_t *) st;
+  stcopy[k] = 1;
+#endif
+  return 0;
+}
+
 /*
  * Load one sample.  The .WAV files are already unsigned 8-bit mono
  * at exactly SAMPLE_RATE, so all that is left is the sign flip the
- * DMA wants, done in place - no second buffer, no resampling, and
- * the file's own allocation is the one the hardware reads from.
+ * DMA wants, done in place - no resampling, and on a machine with no
+ * alt-RAM no second buffer: the file's own allocation is the one the
+ * hardware reads from.
  */
 static int
 load_sample (int k, const char *file)
@@ -269,6 +329,12 @@ load_sample (int k, const char *file)
     buf[j] ^= 0x80;
   sample[k] = buf;
   samplelen[k] = len;
+  if (to_stram (k) != 0)
+    {
+      fprintf (stderr, "koules: %s: no ST RAM for it\n", file);
+      free_sample (k);
+      return -1;
+    }
   return 0;
 }
 
@@ -318,10 +384,7 @@ init_sound (void)
 	  /* a partial set is worse than none: give the RAM back and
 	     let the YM cover every event instead */
 	  while (k-- > 0)
-	    {
-	      STDL_FreeWAV (sample[k]);
-	      sample[k] = NULL;
-	    }
+	    free_sample (k);
 	}
     }
 
