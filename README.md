@@ -175,10 +175,6 @@ GAME on the main menu.
 - The messages are upstream's own, so a Linux Koules may well join an Atari
   host or host an Atari; nobody has tried it.
 
-It has been tested in Hatari, two and three machines at once with MD/Net's
-emulated cartridge, STEs, a TT and `KOULVGA.TOS` among them
-([tests/net/README.md](tests/net/README.md)); no real machines yet.
-
 ## To do
 
 - Five players on one keyboard, which needs around 24 distinguishable hues
